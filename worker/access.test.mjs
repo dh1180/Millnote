@@ -25,7 +25,10 @@ function d1(db) {
         bind,
         async first(){return statement.get(...values)??null;},
         async all(){return {results:statement.all(...values)};},
-        async run(){return {meta:{changes:statement.run(...values).changes}};}
+        async run(){
+          const {changes,lastInsertRowid}=statement.run(...values);
+          return {meta:{changes,last_row_id:lastInsertRowid}};
+        }
       });
       return bind();
     }
@@ -345,4 +348,103 @@ test('A revoked device cannot use an outstanding provider retry',async t=>{
   });
   assert.deepEqual(await check(403,draw,device,drawing),{error:'access_denied'});
   assert.equal(provider.mock.callCount(),1);
+});
+
+function mailFixture(t){
+  const f=fixture(t);
+  const sent=[];
+  Object.assign(f.env,{
+    ADMIN_URL:'https://manager.example.org/admin',
+    ALERT_TO:'owner@example.org',ALERT_FROM:'notify@example.org',
+    MAILER:{send:async value=>{sent.push(value);return {messageId:'test-id'};}}
+  });
+  const jobs=()=>f.db.prepare('SELECT * FROM approval_mail').all();
+  const due=()=>f.db.prepare('UPDATE approval_mail SET due=0 WHERE due IS NOT NULL').run();
+  const retry=()=>worker.scheduled({cron:'*/5 * * * *'},f.env);
+  return {...f,sent,jobs,due,retry};
+}
+
+test('Exactly one notification for the first request. No client controls the addresses or URL',async t=>{
+  const {check,owner,device,env,sent,jobs,devices,change,retry}=mailFixture(t);
+  await check(200,status,device);
+  await check(400,request,device,{...registration,to:'other@example.org'});
+  assert.equal(sent.length,0);
+  const row=await check(200,request,device,registration,{'X-Forwarded-Host':'phish.invalid'});
+  await check(200,request,device,registration);
+  await check(200,status,device);
+  await change((await devices()).items[0],'approved');
+  await check(200,request,device,registration);
+  await retry();
+  assert.equal(sent.length,1);
+  const mail=sent[0];
+  assert.deepEqual(Object.keys(mail).sort(),['from','html','subject','text','to']);
+  assert.equal(mail.to,env.ALERT_TO);
+  assert.equal(mail.from,env.ALERT_FROM);
+  assert.ok(mail.html.includes(env.ADMIN_URL));
+  assert.ok(mail.text.includes(row.code.match(/.{4}/g).join(' ')));
+  for(const secret of [owner,device,env.ADMIN_HASH,env.OPENROUTER_API_KEY,'phish.invalid'])
+    assert.ok(!JSON.stringify(mail).includes(secret));
+  assert.equal(jobs().length,0);
+  assert.ok(!JSON.stringify(row).includes(env.ALERT_TO));
+});
+
+test('Notification is deferred without delaying the pending response',async t=>{
+  const {env,device,jobs}=mailFixture(t);
+  const queued=[];
+  let release;
+  env.MAILER.send=()=>new Promise(resolve=>{release=resolve});
+  const response=await worker.fetch(post(request,device,registration),env,{waitUntil(p){queued.push(p);}});
+  assert.equal((await response.json()).status,'pending');
+  assert.equal(queued.length,1);
+  assert.equal(jobs().length,1);
+  release();
+  await queued[0];
+  assert.equal(jobs().length,0);
+});
+
+test('Failure is private and retried by the scheduler only when due, even across overlapping runs',async t=>{
+  const {check,device,sent,env,due,retry,jobs}=mailFixture(t);
+  const ok=env.MAILER.send;
+  env.MAILER.send=async()=>{throw Error('sensitive failure info');};
+  assert.equal((await check(200,request,device,registration)).status,'pending');
+  assert.equal(jobs()[0].last_error,'SEND_FAILED');
+  assert.equal(jobs()[0].attempts,1);
+  env.MAILER.send=ok;
+  await check(200,request,device,registration);
+  await retry();
+  assert.equal(sent.length,0);
+  due();
+  await worker.scheduled({cron:'0 0 * * *'},env);
+  assert.equal(sent.length,0);
+  await Promise.all([retry(),retry()]);
+  assert.equal(sent.length,1);
+  assert.equal(jobs().length,0);
+});
+
+test('A manager decision cancels queued retries and error backoff is bounded',async t=>{
+  const {env,device,devices,change,retry,due,jobs,check}=mailFixture(t);
+  let count=0;
+  env.MAILER.send=async()=>{count++;throw Object.assign(Error('private'),{code:'E_RECIPIENT_NOT_ALLOWED'});};
+  await check(200,request,device,registration);
+  await change((await devices()).items[0],'rejected');
+  due();await retry();
+  assert.equal(count,1);
+  assert.equal(jobs().length,0);
+  await check(200,request,token(),registration);
+  for(let i=0;i<8;i++){due();await retry();}
+  assert.equal(count,6);
+  assert.equal(jobs()[0].last_error,'E_RECIPIENT_NOT_ALLOWED');
+  assert.equal(jobs()[0].due,null);
+});
+
+test('Applying the migration twice never queues historical applicants, accepting an unknown endpoint never sends',async t=>{
+  const {db,device,env,jobs,sent,check}=mailFixture(t);
+  db.exec('DROP TRIGGER queue_device_request; DROP TABLE approval_mail;');
+  db.prepare('INSERT INTO devices(device_hash,code,name,platform) VALUES (?,?,?,?)').run(token(),'ABCDEF012345','older','windows');
+  db.exec(schema);db.exec(schema);
+  assert.equal(jobs().length,0);
+  env.ADMIN_URL='https://good.example.org/admin?key=anything';
+  await check(200,request,device,registration);
+  assert.equal(sent.length,0);
+  assert.equal(jobs().length,1);
 });
