@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 300" width="100%" height="100%" fill="none" font-family="Segoe UI, sans-serif" font-size="14">
+<defs>
+ <linearGradient id="flank" x1="0" y1="0" x2=".08" y2=".23">
+ <stop stop-color="#afc2d8"/><stop offset=".3" stop-color="#94adc8"/><stop offset=".6" stop-color="#6b86a6"/><stop offset="1" stop-color="#425c79"/></linearGradient>
+ <linearGradient id="steel" x1="0" y1="0" x2="0.12" y2="1"><stop stop-color="#eef5fd"/><stop offset=".42" stop-color="#cfdeec"/><stop offset="1" stop-color="#f8fbff"/></linearGradient>
+ <linearGradient id="pit" x2="0" y2="1"><stop stop-color="#172c47"/><stop offset=".65" stop-color="#536c88"/><stop offset="1" stop-color="#a5bdd4"/></linearGradient>
+ <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2 M0 7l7-7 M6 8l2-2" stroke="#6f8ba9" stroke-width=".8"/></pattern>
+ <marker id="arr" markerWidth="8" markerHeight="5" refX="7.6" refY="2.5" orient="auto-start-reverse"><path d="M0 0 L8 2.5 0 5Z" fill="#3268b9"/></marker>
+ <g id="slot">
+ <rect y="2" x="-11" width="22" height="8" rx="4" fill="url(#pit)" stroke-width=".42"/>
+ <rect y="4.1" x="-10.4" width="20.8" height="5.7" rx="2.85" fill="#ddeaf6" stroke-width=".23"/>
+ <rect y="4.65" x="-9.1" width="18.2" height="4" rx="2" fill="#34485f" stroke-width=".3"/>
+ <rect y="6.75" x="-8.45" width="16.9" height="1.8" rx=".9" fill="#f8fafd" stroke="none"/>
+ </g>
+</defs>
+<g stroke="#263e59" stroke-width="1.25" stroke-linejoin="round">
+ <path d="M52 186L465 38L509 65Q505 94 485 103L75 250Q52 236 52 186Z" fill="url(#flank)"/>
+ <path d="M52 186L96 213Q94 250 75 250Q53 246 52 186Z" fill="#a9bfd5"/>
+ <path d="M95 222L508 74M92 232L505 84" stroke="white" opacity=".25" stroke-width="1"/>
+ <g transform="matrix(3.4416667 -1.2333333 3.66667 2.25 52 186)" stroke-width=".33">
+ <rect width="120" height="12" fill="url(#steel)"/>
+ <path d="M0 2H120V10H0Z" fill="#94aac1"/><path d="M0 3.2H120V10H0Z" fill="url(#steel)" stroke-width=".15"/>
+ <use href="#slot" x="31"/><use href="#slot" x="89"/>
+ <circle cx="60" cy="6" r="3.75" fill="url(#pit)"/><ellipse cx="60" cy="6.95" rx="3.5" ry="2.62" fill="#d8e5f1" stroke-width=".2"/>
+ <ellipse cx="60" cy="6.85" rx="2.4" ry="2.1" fill="#2b425d"/>
+ <ellipse cx="60" cy="7.95" rx="1.9" ry=".9" fill="white" stroke="none"/>
+ </g>
+ <path d="M75 250L485 103" stroke="#304b6a"/>
+ <path d="M563 142H583V158H634V142H654C656 175 642 202 608.5 202S561 175 563 142Z" fill="url(#hatch)" stroke-width="1.7"/>
+</g>
+<g stroke="#3268b9" stroke-width="1.1">
+<path d="M103 217l54 33M515 69l54 33M563 133V92M654 133V92M662 142h45M617 202h90"/>
+<path d="M148 244L561 96 M563 101H654 M697 142v60" marker-start="url(#arr)" marker-end="url(#arr)"/>
+<path d="M182 159L138 97H69 M280 125L235 55H168 M609 119v105" stroke-dasharray="none"/>
+<path d="M552 158h112" stroke-dasharray="12 3 2 3"/>
+<circle cx="182" cy="159" r="3" fill="#3268b9"/>
+<circle cx="280" cy="125" r="3" fill="#3268b9"/>
+</g>
+<g fill="#21529a" font-weight="600">
+<text x="352" y="163" text-anchor="middle" transform="rotate(-19.7 352 163)">120.0</text>
+<text x="609" y="93" text-anchor="middle">Ø12.0</text>
+<text x="706" y="176">8.0</text>
+<text x="69" y="89">2× SLOT</text>
+<text x="168" y="47">Ø8 / Ø5</text>
+</g>
+<text fill="#677a91" x="609" y="244" text-anchor="middle" font-size="12" letter-spacing="1.5">SECTION B</text>
+</svg>
