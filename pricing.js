@@ -40,6 +40,37 @@
   const defaultHourly = 57500;
   const bars = Object.freeze({ SUS304: 6800, S45C: 3000 });
 
+  function estimateSpec(s) {
+    return [s.material||'',...['length','width','height','barDiameter','tolerance','ra']
+      .map(k=>Number(s[k])||0)].join('|');
+  }
+  function validateEstimate(meta) {
+    if (!meta || typeof meta!=='object' || Array.isArray(meta) ||
+        !['reply','source','searched','date','qty'].every(k=>Object.hasOwn(meta,k)))
+      throw new RangeError('AI 추정 근거를 확인하세요.');
+    const {reply,source,searched,date,qty}=meta;
+    if (typeof reply!=='string'||reply.length>300||!/[가-힣]/.test(reply)||
+        /[a-z][a-z\d+.-]*:\/\/|\b(?:[a-z\d-]+\.)+[a-z]{2,}\b|www\./i.test(reply))
+      throw new RangeError('AI 추정 근거에는 주소를 제외한 300자 이내의 한국어 설명이 필요합니다.');
+    if (typeof searched!=='boolean'||typeof source!=='string'||source.length>350)
+      throw new RangeError('AI 추정 출처 형식을 확인하세요.');
+    if (source) {
+      let url;
+      try { url=new URL(source); } catch { /* Rejected below. */ }
+      if (!searched || !/^https:\/\/[^/]/i.test(source) || /[\s\\\x00-\x1f\x7f]/.test(source) ||
+          !url?.hostname || url.protocol!=='https:' || url.username || url.password)
+        throw new RangeError('검색 출처는 유효한 HTTPS 주소만 사용할 수 있습니다.');
+    }
+    if (typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
+        !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)
+      throw new RangeError('AI 추정 조회일을 확인하세요.');
+    if (qty!==null&&(!Number.isSafeInteger(qty)||qty<1))
+      throw new RangeError('AI 추정 기준 수량을 확인하세요.');
+    const info={reply:reply.trim(),source,searched,date,qty};
+    if(typeof meta.spec==='string' && meta.spec.length<=180)info.spec=meta.spec;
+    return info;
+  }
+
   // Both the chat editor and saved quotes enter the same validation path.
   // Null is an unquoted operation. A deliberate zero is a quoted operation.
   function validateProcesses(list=[]) {
@@ -60,7 +91,12 @@
       if (price!==null && (!Number.isSafeInteger(price) || price<0 || price>1e9))
         throw new RangeError('공정 단가는 0~1,000,000,000원 사이 정수로 입력하거나 비워 두세요.');
       if (basis!=='unit' && basis!=='order') throw new RangeError('공정비 적용 기준을 확인하세요.');
-      result.push({name,price,basis});
+      const entry={name,price,basis};
+      if (Object.hasOwn(item,'estimate')) {
+        if (price===null) throw new RangeError('AI 추정 공정에는 금액이 필요합니다.');
+        entry.estimate=validateEstimate(item.estimate);
+      }
+      result.push(entry);
     }
     return result;
   }
@@ -105,12 +141,18 @@
     add('setup','셋업 및 프로그램','주문당 1회 · CAM · '+Number(s.faces||1)+'방향'+(s.jig?' · 전용 지그':'')+
       (blank(s.setupCost)?' · '+setupMin+'분':' · 직접 입력'),r.setup);
     if(extra) add('extra','마감 · 추가비','개당 추가비 × 수량',extra*count);
-    custom.forEach(({name,price,basis},customIndex)=>{
+    custom.forEach(({name,price,basis,estimate},customIndex)=>{
       const unit=basis==='unit', pending=price===null;
       const detail=unit
         ? pending?'개당':'개당 '+price.toLocaleString('ko-KR')+'원 × '+count.toLocaleString('ko-KR')+'개'
         : '이 품목에 1회';
-      rows.push({id:'custom',label:name,detail,amount:pending?0:price*(unit?count:1),parts:[],customIndex,pending});
+      const item={id:'custom',label:name,detail,amount:pending?0:price*(unit?count:1),parts:[],customIndex,pending};
+      if(estimate){
+        item.estimate=estimate;
+        item.specChanged=!!estimate.spec&&estimate.spec!==estimateSpec(s);
+        item.recheck=item.specChanged||(estimate.qty!==null && estimate.qty!==count);
+      }
+      rows.push(item);
     });
     const raw=rows.reduce((n,p)=>n+p.amount,0), margin=Math.round(raw*markup/100);
     if(margin) add('markup','원가 가산액','원가의 '+markup+'%',margin);
@@ -224,6 +266,12 @@
       notes.push('다방향 가공은 3축 장비에서 재고정과 공구 간섭을 확인하세요.');
     const result={ material, setup, machining, minutes, unit, low, high, subtotal, vat, total, weight, rate, diameter, notes, pendingProcesses };
     result.process=processPrices(s,result,count,body,features,extra,markup,setupMin,custom);
+    result.estimatedProcesses=result.process.rows.filter(p=>p.estimate).length;
+    result.recheckProcesses=result.process.rows.filter(p=>p.recheck).length;
+    if(result.estimatedProcesses)
+      notes.push('AI 추정 공정 '+result.estimatedProcesses+'건이 포함되어 있습니다. 발주 전에 업체 단가를 확인하세요.');
+    if(result.recheckProcesses)
+      notes.push('수량이나 사양이 달라진 AI 추정 공정 '+result.recheckProcesses+'건은 단가 재확인이 필요합니다.');
     if(!Number.isSafeInteger(result.process.high))throw new RangeError('공정별 금액 범위를 초과했습니다.');
     return result;
   }
@@ -246,6 +294,6 @@
       throw new RangeError('가공비가 반영되지 않습니다. 셋업비와 업체 견적을 확인하세요.');
     return {hourly, target, predicted:at(hourly), difference:at(hourly)-target};
   }
-  root.Pricing = Object.freeze({ materials, estimate, calibrate, validateProcesses, defaultHourly, bars });
+  root.Pricing = Object.freeze({ materials, estimate, calibrate, validateProcesses, estimateSpec, defaultHourly, bars });
 })(globalThis);
 

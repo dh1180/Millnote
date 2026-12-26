@@ -124,6 +124,45 @@ public final class ApprovalTests {
         }
     }
 
+    private static void research(Approval approval) throws Exception {
+        String message = "열처리 금액 조사";
+        JSONObject spec = new JSONObject("{\"material\":\"S45C\",\"qty\":3,\"length\":39,\"width\":140,"
+            + "\"height\":140,\"barDiameter\":null,\"tolerance\":0.01,\"ra\":1.6}");
+        int before = calls;
+        try { approval.researchPrice(message,spec); throw new AssertionError("unapproved estimate"); }
+        catch (Approval.Failure denied) { require(calls==before,"price research requires approval"); }
+        reply = response("approved");
+        approval.check(false,null);
+        for (JSONObject invalid : new JSONObject[]{null,new JSONObject(),new JSONObject(spec.toString()).put("image","private"),
+                new JSONObject(spec.toString()).put("qty","3"),new JSONObject(spec.toString()).put("material",true)}) {
+            before = calls;
+            try { approval.researchPrice(message,invalid); throw new AssertionError("bad research request"); }
+            catch (Approval.Failure | Vision.Failure denied) { require(calls==before,"research field validation"); }
+        }
+        String estimate = new JSONObject().put("action","estimate").put("name","열처리").put("price",3000)
+            .put("basis","unit").put("reply","단가 예시").put("source","https://example.org/price").put("searched",true).toString();
+        reply = estimate;
+        JSONObject result = approval.researchPrice(message,spec);
+        checkRequest(last,"/v3/process");
+        JSONObject body = new JSONObject(last.sent.toString("UTF-8")), fields = body.getJSONObject("research");
+        require(body.length()==2 && fields.length()==8 && message.equals(body.get("message")) &&
+            fields.get("barDiameter")==JSONObject.NULL && fields.getDouble("ra")==1.6,"research fields only");
+        require(result.length()==7 && result.getBoolean("searched") && result.getInt("price")==3000,"research output");
+        try { approval.processChat(message); throw new AssertionError("estimate passed to ordinary chat"); }
+        catch (Vision.Failure denied) { checks++; }
+        reply = new JSONObject(estimate).put("source","").put("searched",false).toString();
+        require(!approval.researchPrice(message,spec).getBoolean("searched"),"no search flagged");
+        reply = "{\"action\":\"clarify\",\"name\":\"\",\"price\":null,\"basis\":null,\"reply\":\"재질 확인\"}";
+        require(approval.researchPrice(message,spec).get("action").equals("clarify"),"allow clarification");
+        for (String bad : new String[]{reply.replace("clarify","add").replace("\"\"","\"열처리\""),
+                estimate.replace("3000","0"),estimate.replace("unit","lot"),estimate.replace("단가 예시","abc"),
+                estimate.replace("https:","http:"),estimate.replace("true","\"true\"")}) {
+            before = calls; reply = bad;
+            try { approval.researchPrice(message,spec); throw new AssertionError("invalid estimate"); }
+            catch (Vision.Failure denied) { require(calls==before+1,"invalid estimate not retried"); }
+        }
+    }
+
     private static void chat(Approval approval) throws Exception {
         reply = response("approved");
         approval.check(false, null);
@@ -298,6 +337,7 @@ public final class ApprovalTests {
         }
         race(approval);
         chat(approval);
+        research(approval);
         System.out.println("PASS " + checks + " Android approval checks");
     }
 }

@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.11.0.0")]
+[assembly: AssemblyVersion("1.12.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -183,7 +183,7 @@ sealed class Millnote : Form {
     }
     async Task<object> DispatchApproved(string action,Dict args){
         if(action=="status")return new {ready=true,model=Router.Model,reasoning_effort=Router.ReasoningEffort};
-        if(action=="analyze"||action=="probe"||action=="processChat"){
+        if(action=="analyze"||action=="probe"||action=="processChat"||action=="researchPrice"){
 #if TEST
             throw new ApplicationException("테스트 모드에서는 네트워크 분석을 사용할 수 없습니다.");
 #else
@@ -192,6 +192,8 @@ sealed class Millnote : Form {
             try {
                 if(action=="probe")return await RouterProbe.Run(access);
                 if(action=="processChat")return await Router.ProcessChat(access,Get(args,"message"));
+                if(action=="researchPrice")return await Router.ResearchPrice(access,Get(args,"message"),
+                    args.ContainsKey("research")?args["research"] as Dict:null);
                 return await Router.Analyze(access,Get(args,"image"));
             }
             finally {sending=false;}
@@ -349,7 +351,7 @@ sealed class Millnote : Form {
         }catch(Exception ex){
             if(ex is ApplicationException)error=ex.Message;
             else if(action=="accessStatus"||action=="accessRequest")error="승인 서버 연결을 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
-            else if(action=="analyze"||action=="probe"||action=="processChat")error="Millnote 분석 서버에 연결하지 못했습니다. 인터넷 연결과 응답 시간을 확인하세요.";
+            else if(action=="analyze"||action=="probe"||action=="processChat"||action=="researchPrice")error="Millnote 분석 서버에 연결하지 못했습니다. 인터넷 연결과 응답 시간을 확인하세요.";
             else if(action=="ocr")error="문자 인식을 사용할 수 없습니다. Windows OCR 언어 팩을 확인하거나 사양을 입력하세요.";
             else error="작업을 마치지 못했습니다. 저장 위치와 파일 권한을 확인하세요.";
 #if TEST

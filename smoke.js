@@ -9,6 +9,10 @@
  try{
   let sent=[];
   call=async(action,args)=>{
+   if(action==='researchPrice'){
+    sent.push(args);
+    return {action:'estimate',name:'원통연마',basis:'unit',price:11500,reply:'준비 시간 배분 가정',source:'',searched:true};
+   }
    if(action!=='processChat')return savedBridge(action,args);
    sent.push(args);
    return {action:'add',name:'도금',basis:'unit',price:1000,reply:''};
@@ -31,6 +35,23 @@
   $('chatInput').value=message;$('chatAI').click();
   await new Promise(done=>setTimeout(done,10));
   assert(JSON.stringify(sent)===JSON.stringify([{message}])&&current.r.total===445750,'explicit AI button sends current text only');
+  const lookup='너가 원통연마 단가 알아내서 입력해줘';
+  free(lookup);
+  assert(sent.length===1&&$('chatInput').value===lookup,'free lookup does not call a provider');
+  const research=async text=>{
+   $('chatInput').value=text;$('chatAI').click();
+   await new Promise(done=>setTimeout(done,10));
+  };
+  await research(lookup);
+  assert(sent[1].research.qty===10&&Object.keys(sent[1].research).length===8&&
+   !sent[1].research.image&&current.r.total===560750&&current.r.estimatedProcesses===1,'estimated price applied to quantity');
+  const amended=Pricing.estimate({...read(),length:140},10);
+  assert(amended.recheckProcesses===1,'changed specs flag an estimate for review');
+  $('chatUndo').click();
+  await research('원통연마 얼마야?');
+  assert(current.r.total===445750&&$('chatChoices').querySelector('.primary'),'price question previews without changing the quote');
+  $('chatChoices').querySelector('.primary').click();
+  assert(current.r.total===560750&&$('unit').textContent.includes('AI 추정'),'preview can be applied once');
  }finally{call=savedBridge;closeDialog();preset(1)}
  assert($('breakdown').innerText.includes('311,460원') && $('breakdown').querySelectorAll('.operations .line').length===5,'MCT breakdown with individual operations');
  await pdf();

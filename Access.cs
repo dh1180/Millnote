@@ -98,9 +98,9 @@ sealed class DeviceAccess {
         return Router.Request(image,token);
     }
 
-    public HttpRequestMessage ProcessRequest(string message) {
+    public HttpRequestMessage ProcessRequest(string message,Dict research=null) {
         RequireApproval();
-        return Router.Request(message,token,true);
+        return Router.Request(message,token,true,research);
     }
 
     const string Forbidden=@"[\x00-\x1f\x7f\u202A-\u202E\u2066-\u2069]";

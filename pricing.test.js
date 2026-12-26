@@ -232,3 +232,52 @@ test('추가 공정 가격의 합이 안전한 원화 정수 범위를 넘으면
   const customProcesses=Array.from({length:8},(_,i)=>({name:'열처리'+i,basis:'unit',price:1e9}));
   assert.throws(()=>estimate({...sample,customProcesses},999999),RangeError);
 });
+
+const research=Object.freeze({
+  date:'2026-12-27',reply:'공개 단가를 참고한 추정치입니다.',
+  searched:true,source:'https://rates.example.org/path?q=cost',qty:12
+});
+test('AI 가격 근거는 별도로 복제되고 변경 수량은 재확인을 표시',()=>{
+  const items=[{...operations[0],estimate:research},
+    {...operations[1],estimate:{...research,qty:null,searched:false,source:''}}];
+  const customProcesses=Pricing.validateProcesses(items);
+  assert.deepEqual(customProcesses,items);
+  assert.notEqual(customProcesses[0].estimate,research);
+  assert.deepEqual(Pricing.validateProcesses(JSON.parse(JSON.stringify(customProcesses))),items);
+  const s={...sample,customProcesses,markup:12.5,vat:true};
+  const r=estimate(s,12),changed=estimate(s,24);
+  assert.equal(r.estimatedProcesses,2);
+  assert.equal(r.recheckProcesses,0);
+  assert.equal(changed.recheckProcesses,1);
+  assert.equal(changed.process.rows.find(p=>p.customIndex===0).estimate.qty,12);
+  assert.equal(changed.total,estimate({...s,customProcesses:operations.slice(0,2)},24).total);
+  assert.equal(changed.process.rows.find(p=>p.customIndex===1).amount,20000);
+  assert.ok(changed.notes.some(line=>line.includes('재확인')));
+});
+
+test('AI 추정 근거에 금액, 설명, 날짜, 수량 및 검색 출처 검증',()=>{
+  const check=estimate=>Pricing.validateProcesses([{...operations[0],estimate}]);
+  for(const bad of [null,'',{},[],{...research,searched:false},{...research,searched:1},
+      ...['','english','가'.repeat(301),'가격 https://example.org','가격 www.test.com','가격 example.org'].map(reply=>({...research,reply})),
+      ...['http://example.org','https:///','https://a@wrong.test','javascript:foo','https://a b','https://x/'+ 'p'.repeat(341)].map(source=>({...research,source})),
+      ...['2026-02-29','2026-12-45','2026-1-01','2024-03-01T00:00:00Z'].map(date=>({...research,date})),
+      ...[-1,1.25,0,'3',true,Infinity].map(qty=>({...research,qty}))]){
+    assert.throws(()=>check(bad),RangeError);
+  }
+  assert.throws(()=>Pricing.validateProcesses([{...operations[2],estimate:research}]),RangeError);
+  assert.equal(check({...research,date:'2024-02-29',source:''})[0].estimate.source,'');
+});
+
+test('AI 추정액은 공정별 표시와 출력에서 도메인만 공개하고 수량 변경을 안내',()=>{
+  const vm=require('node:vm'),fs=require('node:fs');
+  const view=vm.createContext({$:()=>({}),summary:()=>'',esc:String,num:String,
+    won:n=>n+'원',row:(a,b)=>a+' '+b,URL});
+  vm.runInContext(fs.readFileSync(require.resolve('./process.js'),'utf8'),view);
+  const s={...sample,qty:4,customProcesses:[{...operations[0],estimate:research}]};
+  const r=estimate(s,4),p=r.process.rows.find(p=>p.estimate);
+  for(const html of [view.processRow(p,true,new Set()),view.processSummary([r]),view.processPrint(s,r),
+      view.groupProcessPrint([{spec:s,name:'예제'}],[r])]){
+    for(const text of ['AI 추정','2026-12-27','개당','12개 기준','재확인','rates.example.org'])assert.ok(html.includes(text),text);
+    assert.ok(!html.includes('/path?q=cost')&&!html.includes(research.reply));
+  }
+});

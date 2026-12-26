@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import javax.net.ssl.HttpsURLConnection;
 
@@ -17,6 +18,10 @@ final class Vision {
     static final String REASONING_EFFORT = "medium";
     private static final String ENDPOINT = Approval.ORIGIN + "/v3/drawing";
     private static final String PROCESS_ENDPOINT = Approval.ORIGIN + "/v3/process";
+    static final String BAD_RESEARCH = "단가 조사에 필요한 재질과 수량, 치수를 확인하세요.";
+    private static final String[] RESEARCH_FIELDS = {
+        "material","qty","length","width","height","barDiameter","tolerance","ra"
+    };
     private static final String PNG = "data:image/png;base64,";
     private static final String JPEG = "data:image/jpeg;base64,";
     private static final int MAX_IMAGE = 18_000_000;
@@ -32,17 +37,17 @@ final class Vision {
     }
 
     static JSONObject analyze(String image, String access) throws IOException, Failure {
-        return send(image, access, false);
+        return send(image, access, false, null);
     }
 
-    static JSONObject processChat(String message, String access) throws IOException, Failure {
-        return send(message, access, true);
+    static JSONObject processChat(String message, String access, JSONObject research) throws IOException, Failure {
+        return send(message, access, true, research);
     }
 
-    private static JSONObject send(String input, String access, boolean chat) throws IOException, Failure {
+    private static JSONObject send(String input, String access, boolean chat, JSONObject research) throws IOException, Failure {
         if (access == null || !access.matches("[0-9a-f]{64}"))
             throw new Failure(Approval.REQUIRED);
-        byte[] body = chat ? processBody(input) : requestBody(input);
+        byte[] body = chat ? processBody(input, research) : requestBody(input);
         HttpsURLConnection conn = (HttpsURLConnection) new URL(chat ? PROCESS_ENDPOINT : ENDPOINT).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
@@ -66,35 +71,66 @@ final class Vision {
                     reply.write(chunk, 0, n);
                 }
             }
-            return chat ? parseProcess(reply.toString("UTF-8")) : parse(reply.toString("UTF-8"));
+            return chat ? parseProcess(reply.toString("UTF-8"), research != null) : parse(reply.toString("UTF-8"));
         } catch (SocketTimeoutException timeout) {
             throw new Failure((chat ? "공정 채팅" : "분석") + " 응답 대기 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
         } finally { conn.disconnect(); }
     }
 
-    private static byte[] processBody(String message) throws Failure {
+    private static byte[] processBody(String message, JSONObject research) throws Failure {
         if (message == null || message.length() > 400 || message.matches("[\\s\\p{Z}\\uFEFF]*")
             || !StandardCharsets.UTF_8.newEncoder().canEncode(message))
             throw new Failure("공정 요청을 1~400자로 입력하세요.");
-        return ("{\"message\":" + JSONObject.quote(message) + "}").getBytes(StandardCharsets.UTF_8);
+        try {
+            JSONObject body = new JSONObject().put("message",message);
+            if (research != null) {
+                if (research.length() != RESEARCH_FIELDS.length) throw new IOException();
+                JSONObject clean = new JSONObject();
+                for (String field : RESEARCH_FIELDS) {
+                    Object value = research.get(field);
+                    if (value != JSONObject.NULL && ("material".equals(field) ? !(value instanceof String)
+                        : !(value instanceof Number) || !Double.isFinite(((Number)value).doubleValue())))
+                        throw new IOException();
+                    clean.put(field, value);
+                }
+                body.put("research",clean);
+            }
+            return body.toString().getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) { throw new Failure(BAD_RESEARCH); }
     }
 
-    private static JSONObject parseProcess(String text) throws Failure {
+    private static boolean validSource(String value) throws Exception {
+        if (value.isEmpty()) return true;
+        if (value.length() > 350 || !value.regionMatches(true,0,"https://",0,8)) return false;
+        URI uri = new URI(value);
+        return uri.getHost()!=null && uri.getRawUserInfo()==null;
+    }
+
+    private static JSONObject parseProcess(String text, boolean researching) throws Failure {
         try {
             JSONObject response = readObject(text);
             Object action = response.get("action"), name = response.get("name"), price = response.get("price");
             Object basis = response.get("basis"), reply = response.get("reply");
-            if (response.has("error") || !("add".equals(action) || "clarify".equals(action))
+            if (response.has("error") || !((researching ? "estimate" : "add").equals(action) || "clarify".equals(action))
                 || !(name instanceof String) || ((String) name).length() > 32
-                || ("add".equals(action) && ((String) name).matches("[\\s\\p{Z}\\uFEFF]*"))
+                || (!"clarify".equals(action) && ((String) name).matches("[\\s\\p{Z}\\uFEFF]*"))
                 || !(reply instanceof String) || ((String) reply).length() > 300
                 || !(basis == JSONObject.NULL || "unit".equals(basis) || "order".equals(basis)))
                 throw new IOException();
             if (price != JSONObject.NULL && (!(price instanceof Integer || price instanceof Long)
                 || ((Number)price).longValue() < 0 || ((Number)price).longValue() > 1_000_000_000))
                 throw new IOException();
-            return new JSONObject().put("action", action).put("name", name)
+            JSONObject result = new JSONObject().put("action", action).put("name", name)
                 .put("price", price).put("basis", basis).put("reply", reply);
+            if ("estimate".equals(action)) {
+                Object source = response.get("source"), searched = response.get("searched");
+                if (response.length()!=7 || price==JSONObject.NULL || ((Number)price).longValue()<1
+                    || basis==JSONObject.NULL || !((String)reply).matches("(?s).*[가-힣].*")
+                    || !(source instanceof String) || !validSource((String)source) || !(searched instanceof Boolean))
+                    throw new IOException();
+                result.put("source",source).put("searched",searched);
+            } else if (researching && response.length()!=5) throw new IOException();
+            return result;
         } catch (Exception e) {
             throw new Failure("공정 채팅 응답을 확인할 수 없어 견적을 변경하지 않았습니다.");
         }

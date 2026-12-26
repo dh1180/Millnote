@@ -350,3 +350,62 @@ test('chat replaces invalid output with a safe clarification and still rejects p
   assert.doesNotMatch(await r.text(),/private|열처리/);
  }
 });
+
+const conditions={material:'S45C',length:120,width:30,height:30,qty:10,barDiameter:35,tolerance:0.02,ra:0.8};
+const ask='너가 원통연마 단가 알아내서 입력해줘';
+const research=(message=ask,spec=conditions)=>req({message,research:spec},{},'/v3/process');
+const source='https://example.org/process';
+function researchAnswer(price=5700){
+ const r=answer(JSON.stringify({price,reply:'준비 시간과 연삭 시간을 수량에 따라 배분한 가정입니다.',source}));
+ r.choices[0].message.annotations=[{type:'url_citation',url_citation:{url:source}}];
+ r.usage={server_tool_use_details:{web_search_requests:1}};
+ return r;
+}
+test('research only sends a catalog operation and numeric spec with bounded search',async t=>{
+ const provider=t.mock.method(globalThis,'fetch',async()=>Response.json(researchAnswer()));
+ const r=await worker.fetch(research('비공개 거래처 '+ask),env);
+ assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{action:'estimate',name:'원통연마',price:5700,basis:'unit',source,searched:true,reply:'준비 시간과 연삭 시간을 수량에 따라 배분한 가정입니다.'});
+ assert.equal(provider.mock.callCount(),1);
+ const body=JSON.parse(provider.mock.calls[0].arguments[1].body);
+ assert.equal(body.model,MODEL);
+ assert.equal(body.max_tokens,2048);
+ assert.equal(body.max_tool_calls,1);
+ assert.deepEqual(body.tools,[{type:'openrouter:web_search',parameters:{engine:'parallel',mode:'fast',max_uses:1,max_results:4,max_total_results:4,max_characters:950}}]);
+ assert.deepEqual(JSON.parse(body.messages[1].content),{name:'원통연마',basis:'unit',spec:conditions});
+ assert.doesNotMatch(JSON.stringify(body),/비공개|거래처/);
+ assert.equal((await (await worker.fetch(research('무전해 니켈도금 전체 비용 조사해줘'),env)).json()).basis,'order');
+});
+test('no research for extras, unsupported or ambiguous requests, explicit prices or missing authorization',async t=>{
+ const provider=t.mock.method(globalThis,'fetch',async()=>Response.json(researchAnswer()));
+ for(const spec of [null,{},[],{...conditions,drawing:'X'},{...conditions,material:'etc'},{...conditions,qty:1.1},{...conditions,ra:'5'}]){
+  assert.equal((await worker.fetch(research(ask,spec),env)).status,400);
+ }
+ for(const text of ['도금과 열처리 단가 검색해줘','도금 개당 1000원으로 설정','도금 단가 조사하지 마','가격 조사해줘','도금 추가해줘','도금 개당 전체 가격 조사']){
+  assert.equal((await (await worker.fetch(research(text),env)).json()).action,'clarify',text);
+ }
+ assert.equal((await worker.fetch(research(),{...env,HELIUM_ENABLED:'false'})).status,503);
+ assert.equal((await worker.fetch(research(),{...env,LIMIT:{limit:async()=>({success:false})}})).status,429);
+ assert.equal((await worker.fetch(req({message:ask,research:conditions},{Authorization:''},'/v3/process'),env)).status,401);
+ assert.equal(provider.mock.callCount(),0);
+});
+test('prices and provenance cannot be injected by web results or a model response',async t=>{
+ let data=researchAnswer();
+ const provider=t.mock.method(globalThis,'fetch',async()=>Response.json(data));
+ const check=async()=> (await worker.fetch(research(),env)).json();
+ delete data.choices[0].message.annotations;
+ assert.equal((await check()).source,'');
+ delete data.usage;
+ assert.equal((await check()).searched,false);
+ data=researchAnswer();
+ data.choices[0].message.annotations[0].url_citation.url='https://wrong.example.org';
+ assert.equal((await check()).source,'');
+ for(const price of [0,-1,10.5,'1000',null,1e9+1]){
+  data=researchAnswer(price);
+  assert.equal((await check()).action,'clarify');
+ }
+ data=researchAnswer();
+ data.choices[0].finish_reason='length';
+ assert.equal((await check()).action,'clarify');
+ assert.equal(provider.mock.callCount(),10);
+});
