@@ -1,0 +1,54 @@
+@media screen{
+ #chatOpen{grid-column:1/-1;width:100%;justify-content:flex-start;gap:8px;color:#1b55bf;background:#eef5ff;border:0;border-top:1px solid #d6e5fa;border-radius:0;padding:0 var(--pad);height:47px;letter-spacing:-.03em}
+ #chatOpen:hover{background:#e2edff}
+ #chatSummary{margin-left:auto;color:#46648c;font-size:12px;font-weight:500;overflow-wrap:anywhere;white-space:normal;text-align:right}
+ #chatOpen svg:last-child{width:14px}
+ #modal.chatMode{width:530px;max-width:95vw;padding:0;overflow:hidden;border-radius:19px;max-height:95vh;max-height:95dvh}
+ #modal.chatMode>.line{padding:15px 19px;margin:0;inset:auto;position:static;border-bottom:1px solid #e3eaf5}
+ #modal.chatMode #close{margin:0}
+ #modal.chatMode #modalContent{margin:0;display:flex;flex-direction:column;height:min(585px,calc(94vh - 72px));height:min(585px,calc(94dvh - 72px))}
+ .chatContext{display:flex;gap:10px;justify-content:space-between;align-items:center;background:#f5f8fd;padding:11px 19px;color:#4f6380;font-size:13px}
+ #chatPart{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #chatTotal{white-space:nowrap;color:#173e82;font-size:15px}
+ #chatScroll{background:#f5f8fd;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 15px;min-height:0}
+ #chatLog{display:flex;flex-direction:column;gap:11px}
+ .chatBubble{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:11px 14px;letter-spacing:-.02em;font-size:14px;border-radius:14px;max-width:90%}
+ .chatBubble.assistant{background:white;border:1px solid #dfe7f3;color:#2b3e59;align-self:flex-start;border-top-left-radius:3px}
+ .chatBubble.mine{background:#245cd3;color:white;align-self:flex-end;border-top-right-radius:3px}
+ #chatChoices,#chatTools,.chatSend{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+ #chatChoices:not(:empty){margin-top:11px}
+ #modal #chatChoices button,#modal #chatTools button{padding:8px 11px;height:auto;min-height:35px;font-size:13px;white-space:normal}
+ #modal #chatChoices .chatItem{width:100%;justify-content:space-between;text-align:left;color:#244d94;overflow-wrap:anywhere}
+ #chatTools{padding:10px 17px 0;border-top:1px solid #dce3ef}
+ #chatUndo{margin-left:auto;color:#345cab}
+ #chatForm{padding:11px 17px 15px}
+ #chatInput{height:68px;resize:none;background:#fafcff;line-height:1.5;font-size:15px}
+ .chatSend{margin:9px 0}
+ .chatSend button{flex:1}
+ #chatAI{background:#eef3ff;color:#214fb2;border:1px solid #c4d6fc}
+ #modal #chatForm small{display:block;line-height:1.45;color:#576a85;font-size:12px}
+ .chatEditor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;background:white;width:100%;border:1px solid #dee6f2;border-radius:12px;padding:12px}
+ #modal .chatEditor label{margin:0;min-width:0}
+ #modal .chatEditor label:first-child,#chatError{grid-column:span 2}
+ #modal .chatEditor select{margin-top:5px;padding:0 6px}
+ #chatError{font-size:12px;color:#b73232}
+ #chatError:empty{display:none}
+}
+@media screen and (max-width:480px){
+ #modal.chatMode{max-width:100vw;width:100%;max-height:100vh;max-height:100dvh;border-radius:0}
+ #modal.chatMode>.line{height:56px;padding:8px 15px}
+ #modal.chatMode #modalContent{height:calc(100vh - 56px);height:calc(100dvh - 56px)}
+ #chatScroll,.chatContext,#chatForm,#chatTools{padding-inline:13px}
+ #chatForm{padding-bottom:max(11px,env(safe-area-inset-bottom))}
+ #modal #chatTools button{padding-inline:8px;font-size:12px}
+ #chatTools{gap:5px}
+ .chatBubble{max-width:95%}
+ #chatSummary{font-size:11px}
+}
+@media screen and (max-height:530px){
+ #modal.chatMode{overflow-y:auto}
+ #modal.chatMode #modalContent{min-height:400px}
+ #chatScroll{min-height:115px}
+ #chatInput{height:44px}
+ #chatForm{padding-block:6px}
+}

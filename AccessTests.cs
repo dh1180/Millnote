@@ -60,6 +60,55 @@ static class AccessTests {
     }
     static Dict Read(DeviceAccess a) { return a.Refresh(false,null).GetAwaiter().GetResult(); }
 
+    static void TestProcessChat(DeviceAccess access, HttpClient ai, Mock calls) {
+        const string message="열처리 \"개당\" 3천 원 추가해줘";
+        Func<string,Dict> send=text=>Router.Send(ai,access,text,true).GetAwaiter().GetResult();
+        string valid=Json.Serialize(new {action="add",name="열처리",price=3000,basis="unit",reply="확인",extra=Dummy});
+        calls.Reply=()=>Task.FromResult(Response(valid));
+        Dict item=send(message);
+        Assert(calls.Route=="/v3/process" && calls.Body.Count==1 && (string)calls.Body["message"]==message,
+            "chat uses approved device and sends message only");
+        Assert(item.Count==5 && (int)item["price"]==3000 && !item.ContainsKey("extra"),"only allowed fields returned");
+        calls.Reply=()=>Task.FromResult(Response(Json.Serialize(new {action="clarify",name="",price=(object)null,
+            basis=(object)null,reply="금액 확인"})));
+        var request=send(new string('가',400));
+        Assert(request["price"]==null && request["basis"]==null,"unknowns stay null and 400 characters supported");
+        calls.Reply=()=>Task.FromResult(Response(valid.Replace("3000","0").Replace("unit","order")));
+        Assert((int)send(message)["price"]==0,"exact zero is distinct from unknown");
+        int before=calls.Count;
+        foreach(string text in new[]{null,"","　 ","\ud800",new string('가',401)})
+            Reject(()=>send(text),"invalid chat blocked on device");
+        Assert(calls.Count==before,"invalid input never billed");
+        foreach(string bad in new[]{valid.Replace("add","delete"),valid.Replace("열처리"," "),
+            valid.Replace("열처리",new string('가',33)),valid.Replace("3000","-1"),valid.Replace("3000","1.5"),
+            valid.Replace("3000","1000000001"),valid.Replace("3000","\"3\""),valid.Replace("unit","bundle"),
+            valid.Replace("확인",new string('가',301)),valid.Replace("extra","error"),"{}","[]"}) {
+            calls.Reply=()=>Task.FromResult(Response(bad));
+            Reject(()=>send(message),"ignore malformed chat response");
+        }
+        foreach(int code in new[]{302,400,402,413,415,422,429,502,503,504,403}) {
+            before=calls.Count;
+            calls.Reply=()=>Task.FromResult(Response("sensitive",code));
+            Reject(()=>send(message),"safe chat HTTP error "+code,code==403);
+            Assert(calls.Count==before+1 && calls.Route=="/v3/process","no paid chat replay");
+        }
+        before=calls.Count;
+        Reject(()=>send(message),"chat denial clears lease",true);
+        Assert(before==calls.Count,"locked chat never sent");
+        Read(access);
+        calls.Reply=()=>{throw new TaskCanceledException("sensitive");};
+        Reject(()=>send(message),"chat timeout");
+        calls.Reply=()=>{throw new HttpRequestException("sensitive");};
+        Reject(()=>send(message),"chat transport error");
+        Assert(calls.Count==before+2,"chat transport errors never retry");
+        var delayed=new TaskCompletionSource<HttpResponseMessage>();
+        calls.Reply=()=>delayed.Task;
+        var waiting=Router.Send(ai,access,message,true);
+        access.Invalidate();
+        delayed.SetResult(Response(valid));
+        Reject(()=>waiting.GetAwaiter().GetResult(),"withhold chat reply after approval revoked",true);
+    }
+
     static void TestIdentity() {
         string root=Path.Combine(Path.GetTempPath(),"millnote-device-"+Guid.NewGuid().ToString("N"));
         string other=Path.Combine(root,"other");
@@ -209,6 +258,7 @@ static class AccessTests {
             var done=paid.GetAwaiter().GetResult();
             Assert((string)done["_usedModel"]==Router.Model && calls.Count==beforeFailure+3,
                 "approval polling supports a 115 second analysis without replay");
+            TestProcessChat(access,drawing,calls);
         }
     }
 }

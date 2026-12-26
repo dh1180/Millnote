@@ -57,6 +57,7 @@ $('close').onclick=closeDialog;
 $('modal').addEventListener('close',()=>{if(!$('modal').open){$('modalContent').replaceChildren();$('modalActions').replaceChildren()}});
 function dialog(title,html,actions=[]){
  if(!hasAccess())return;
+ $('modal').classList.remove('chatMode');
  $('modalTitle').textContent=title;$('modalContent').innerHTML=html;
  $('modalActions').replaceChildren();
  for(const [label,handler,css=''] of actions){
@@ -91,7 +92,9 @@ const presets=[null,
  {name:'교차 유로 블록',filename:'Flow_block.png',spec:{material:'SM45C',length:65,width:40,height:55,holes:1,taps:3,faces:4,boss:true,cross:true,extra:7500},note:'예제 기준 Ø24/20 단차 보스와 M12×1.5 탭 3곳입니다. 관통 보어 1개, 셋업 4방향, 마감비 7,500원은 계산 가정입니다. 교차부 버 제거와 세척을 확인하세요.'},
  {name:'플랜지 축 Ø59 × 147',filename:'Shaft_demo.png',spec:{material:'S45C',length:147,width:59,height:59,barDiameter:65,holes:5,pockets:1,faces:2,boss:true,route:'mixed',turnShare:55.263,turnText:'외경 단차 · M12×1.25 나사 · Ø28.5 끼워맞춤부',millText:'키홈 · PCD 41 카운터보어 4곳 · 핀홀',materialCost:12500,setupCost:25000,hourly:60000,minutes:95},note:'공정 배분 설명용 예제입니다. 가정한 시간은 선반 52.5분, 밀링 42.5분입니다. 소재비와 셋업비는 직접 입력한 예시 금액입니다. 열처리·도금은 제외했습니다.'}];
 let state={}, dirty=false, busy=false, current=null, active='spec';
-const read=()=>Object.fromEntries(all.map(k=>[k,$(k).type=='checkbox'?$(k).checked:$(k).value]));
+// Native fields live in the form. Extra operations belong to this drawing only.
+const read=()=>({...Object.fromEntries(all.map(k=>[k,$(k).type=='checkbox'?$(k).checked:$(k).value])),
+ customProcesses:state.spec?.customProcesses??[]});
 function fill(spec){for(const k of all)if(Object.hasOwn(spec,k)){if($(k).type=='checkbox')$(k).checked=!!spec[k];else $(k).value=spec[k]??''}}
 function tab(t){active=t;for(const n of ['spec','cost','note']){$(n).hidden=n!=t;$(n+'Tab').classList.toggle('chosen',t==n)}}
 for(const t of ['spec','cost','note'])$(t+'Tab').onclick=()=>tab(t);
@@ -220,6 +223,10 @@ function calculate(){
   $('auto').textContent=e.message;$('warnings').textContent=state.note||'재질과 외형 치수를 먼저 확인하세요.';
  }
  showQuotePreview(s);
+ const pending=s.customProcesses.filter(p=>p.price===null).length;
+ if(pending)$('unit').textContent+=' · 단가 미입력 '+pending+'건 제외';
+ $('chatOpen').disabled=busy;
+ $('chatSummary').textContent=s.customProcesses.length?'추가 공정 '+s.customProcesses.length+'건'+(pending?' · 단가 확인 '+pending+'건':''):'공정 추가 및 단가 수정';
  $('jumpProcess').hidden=!current;
  refreshBatch();
 }
@@ -391,13 +398,13 @@ function review(result,position=''){
 }
 $('formula').onclick=()=>{
  const s=read(),m=Pricing.materials.find(o=>o.id===s.material);
- dialog('견적 산출 기준',`<p>소량 가공용 가정입니다. 소재 시세나 실제 CAM 시간을 조회하지 않습니다.</p><div class="box">개당 단가 = (소재비 + 가공비 + 마감비 + 셋업비 ÷ 수량) × (1 + 가산율 ÷ 100)<br>공급가액 = 원 단위 반올림한 단가 × 수량</div>
+ dialog('견적 산출 기준',`<p>소량 가공용 가정입니다. 소재 시세나 실제 CAM 시간을 조회하지 않습니다.</p><div class="box">개당 단가 = (소재비 + 가공비 + 마감비 + 개당 추가 공정비 + (셋업비 + 1회 공정비) ÷ 수량) × (1 + 가산율 ÷ 100)<br>공급가액 = 원 단위 반올림한 단가 × 수량</div>
  <p><b>소재</b>　길이 + 6 mm, 각재 단면 (폭 + 4) × (높이 + 4) 또는 환봉 단면 πD²/4 기준입니다. ${m?m.id+' '+num(current?.r.rate??m.rate)+'원/kg':'재질별 예시 단가'}에 절단비 2,000원을 더해 백 원 단위로 반올림합니다.</p>
  <p><b>셋업</b>　기본 20분, 추가 방향마다 15분, 전용 지그 30분에 시간당 가공비를 적용합니다. 최초 셋업 최소비가 켜져 있으면 주문당 최소 2만 원입니다. 직접 입력한 셋업비가 우선합니다.</p>
  <p><b>개당 가공</b>　기본 4분에 외형과 면수, 일반 홀 1.5분, 장공 3분, 포켓 4분, 탭 2.5분, 곡면 10분, 보스 25분, 교차 유로 12분을 반영한 뒤 재질·공차·거칠기에 따라 보정합니다. 탭 홀은 일반 홀에서 제외하세요.</p>
  <p><b>공정 구분</b>　자동은 환봉 지름을 입력하고 폭과 높이가 같을 때 외형·보스를 선반으로, 나머지 형상을 밀링으로 나눕니다. 그 외에는 밀링으로 계산합니다. 실제 경로가 다르면 가공 방식을 직접 선택하세요.</p>
  <p><b>공정 금액</b>　기존 3축 MCT 기준 총 가공비를 작업별 기준 시간에 비례해 나눕니다. 선반과 밀링을 함께 선택하면 선반 비중을 직접 지정할 수 있습니다. 추가 밀링 형상이 없을 때 복합 가공을 지정하면 기본 비중은 각 50%입니다. 공정별 범위는 공급가액 ±20% 가정이며 가격 조사는 아닙니다.</p>
- <p><b>수량</b>　셋업비만 나눕니다. ±20%는 계산 단가를 단순히 위아래로 조정한 가정이며 시장가격 범위를 뜻하지 않습니다. 다수 동시 세팅 시 단가 설정에서 실제 시간을 입력하세요. VAT 선택 시 공급가액의 10%를 더합니다.</p>`)
+ <p><b>수량</b>　셋업비와 품목당 1회 공정비를 수량으로 나눕니다. 단가가 없는 추가 공정은 제외합니다. ±20%는 계산 단가를 단순히 위아래로 조정한 가정이며 시장가격 범위를 뜻하지 않습니다. 다수 동시 세팅 시 단가 설정에서 실제 시간을 입력하세요. VAT 선택 시 공급가액의 10%를 더합니다.</p>`)
 };
 function summary(s){return `${s.material} · ${s.length} × ${s.width} × ${s.height} mm`}
 function preparePrint(){
@@ -410,14 +417,14 @@ function preparePrint(){
  <h2 style="white-space:normal;overflow-wrap:anywhere">${esc(state.name)}</h2>
  <p>${processName(r)}　 /　${esc(summary(s))}　 /　${q}개</p>
  <p>일반 홀 ${s.holes} · 장공 ${s.slots} · 포켓 ${s.pockets} · 탭 ${s.taps} · 셋업 ${s.faces}면 · ±${s.tolerance} mm · Ra ${s.ra} µm　${extras}</p>
- <div class="box">예상 합계　 ${won(r.total)}　　 <small>${s.vat?'VAT 포함':'VAT 별도'}　/　개당 ${won(r.unit)} (공급가)</small></div>
+ <div class="box">예상 합계　 ${won(r.total)}　　 <small>${pendingNote(r.pendingProcesses)}${s.vat?'VAT 포함':'VAT 별도'}　/　개당 ${won(r.unit)} (공급가)</small></div>
  <h2>공정별 예상 견적　<small>${num(q)}개 · VAT 별도</small></h2>
  <p>시간당 ${won(s.hourly)} · ${r.diameter?'환봉 Ø'+r.diameter+' mm':'각재'} · ${s.materialCost!==''?'소재비 직접 입력':'소재 '+won(r.rate)+'/kg'} · ${s.setupCost!==''?'셋업비 직접 입력':s.floorSetup?'최초 셋업 최소 2만 원':'셋업 시간 기준'}</p>
  ${processPrint(s,r)}
  <h2>수량별 견적 비교　<small>VAT 별도</small></h2>
  ${table(['수량',s.range?'단가 ±20% 가정':'개당 단가','기준 공급가액'],compare.map(([n,o])=>[num(n)+'개',s.range?num(o.low)+' ~ '+won(o.high):won(o.unit),won(o.subtotal)]))}
  ${s.memo?'<h2>작업 메모</h2><p>'+esc(s.memo)+'</p>':''}
- <p class="foot">${state.sample?'예제 기반 · ':''}사양과 가정 단가를 바탕으로 계산한 참고 견적입니다. 도면, 공차, 소재 수급 및 실제 작업 시간을 확인한 후 확정하세요. 수량별 단가에는 셋업비 분산만 반영했습니다.</p>`
+ <p class="foot">${state.sample?'예제 기반 · ':''}사양과 가정 단가를 바탕으로 계산한 참고 견적입니다. 도면, 공차, 소재 수급 및 실제 작업 시간을 확인한 후 확정하세요. 수량별 단가에는 셋업비와 1회 공정비 분산을 반영했습니다.</p>`
 }
 async function pdf(){
  const t=totals();if(!t.ok||busy)return;
@@ -448,6 +455,7 @@ function addProbe(){
 }
 $('calibrate').onclick=()=>{
  if(!current)return toast('재질과 치수, 수량을 먼저 확인하세요.');
+ if(current.r.pendingProcesses)return toast('단가 미입력 공정의 비용을 먼저 입력하세요.');
  const {s,q,r}=current;
  dialog('업체 단가 보정',`<p>${esc(summary(s))} · ${num(q)}개 · 현재 공급가액 ${won(r.subtotal)}</p>
  <label>동일 조건의 업체 공급가액 합계 (VAT·배송비 제외)

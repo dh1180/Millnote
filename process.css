@@ -11,7 +11,10 @@
 #processOptions p{margin-top:5px;word-break:keep-all;overflow-wrap:anywhere}
 #stripe{margin:8px 0 5px;height:7px}
 .processRow{padding:10px 0;border-bottom:1px solid #edf1f7}
-#breakdown .priceLine strong{display:flex;gap:7px;align-items:center;font-weight:600}
+#breakdown .priceLine strong{display:flex;gap:7px;align-items:center;font-weight:600;overflow-wrap:anywhere;min-width:0}
+#breakdown .priceLine i{flex:none}
+#breakdown [data-custom-edit]{font-size:12px;font-weight:600;height:28px;padding:0 10px;margin-left:auto;color:#2056ce;background:#f1f6ff;border:1px solid #d9e5ff}
+#breakdown [data-custom-edit]:hover{background:#e1ecff}
 #breakdown .priceLine b{font-size:15px;font-weight:700;overflow-wrap:anywhere;text-align:right;margin-left:auto}
 .processFacts{margin-top:2px;align-items:baseline}
 #breakdown .processFacts small{font-size:12px;color:#586a83;word-break:keep-all;overflow-wrap:anywhere}
@@ -28,7 +31,8 @@
 .processHint{margin-top:8px;font-size:11px;word-break:keep-all;overflow-wrap:anywhere;color:#64758f}
 .processSummary{margin-top:15px;font-size:14px}
 .processSummary h3{font-size:15px;margin:0 0 8px}
-.processSummary .line{padding:6px 0;border-top:1px solid #edf0f4;flex-wrap:wrap}
+.processSummary .line{padding:6px 0;border-top:1px solid #edf0f4;flex-wrap:wrap;overflow-wrap:anywhere}
+.processSummary .line b{margin-left:auto}
 #jumpProcess{display:none}
 @media screen and (min-width:876px){
  .grid>.stack:first-child{align-self:start}
@@ -58,6 +62,7 @@
  #print .processTable{break-inside:avoid}
  #print .processTable :is(td,th){font-size:11px;vertical-align:top;white-space:nowrap}
  #print .processTable :is(td,th):nth-child(2){white-space:normal;text-align:left;overflow-wrap:anywhere;word-break:keep-all}
+ #print .processTable.withCustom :is(td,th):first-child{width:24%;white-space:normal;overflow-wrap:anywhere}
  #print .processTable small{display:block;font-size:10px;margin-top:3px;color:#556a86}
  #print .processTable tfoot{font-weight:bold;background:#f4f7fc}
  #print .processTable tfoot td{font-weight:650}
@@ -67,5 +72,14 @@
  #print.compactPrint :is(td,th){padding-block:4px}
  #print.compactPrint h2{margin-top:10px}
  #print.compactPrint .foot{margin-top:8px}
+ #print.compactPrint:has(.withCustom){padding:8mm 11mm;font-size:11px;line-height:1.3}
+ #print.compactPrint:has(.withCustom) h2{font-size:14px;margin:8px 0 3px;break-after:avoid}
+ #print.compactPrint:has(.withCustom) .line{padding-bottom:7px;margin-bottom:8px}
+ #print.compactPrint:has(.withCustom) p{margin-block:3px}
+ #print.compactPrint:has(.withCustom) .box{padding:7px 12px;margin:7px 0}
+ #print.compactPrint:has(.withCustom) table{margin-top:6px}
+ #print.compactPrint:has(.withCustom) :is(td,th){padding:2px 5px;font-size:10.5px}
+ #print.compactPrint .processTable.withCustom :is(td,th){line-height:1.2}
+ #print.compactPrint .processTable.withCustom :is(td,th):first-child{width:28%;word-break:break-all}
  #print tr{break-inside:avoid}
 }

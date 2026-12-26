@@ -40,6 +40,31 @@
   const defaultHourly = 57500;
   const bars = Object.freeze({ SUS304: 6800, S45C: 3000 });
 
+  // Both the chat editor and saved quotes enter the same validation path.
+  // Null is an unquoted operation. A deliberate zero is a quoted operation.
+  function validateProcesses(list=[]) {
+    if (!Array.isArray(list) || list.length>8)
+      throw new RangeError('추가 공정은 품목당 최대 8개까지 입력할 수 있습니다.');
+    const names=new Set(), result=[];
+    for (const item of list) {
+      if (!item || typeof item!=='object' || Array.isArray(item) ||
+          !['name','price','basis'].every(k=>Object.hasOwn(item,k)))
+        throw new RangeError('추가 공정의 이름, 단가와 적용 기준을 확인하세요.');
+      const name=typeof item.name==='string'?item.name.trim():'';
+      if (!/^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 .,+\/()·%&_-]{0,31}$/u.test(name))
+        throw new RangeError('공정명은 한글, 영문 또는 숫자로 시작하는 32자 이내로 입력하세요.');
+      const key=name.replaceAll(' ','').toLowerCase();
+      if (names.has(key)) throw new RangeError('이미 추가한 공정입니다. 기존 공정을 수정하세요.');
+      names.add(key);
+      const {price,basis}=item;
+      if (price!==null && (!Number.isSafeInteger(price) || price<0 || price>1e9))
+        throw new RangeError('공정 단가는 0~1,000,000,000원 사이 정수로 입력하거나 비워 두세요.');
+      if (basis!=='unit' && basis!=='order') throw new RangeError('공정비 적용 기준을 확인하세요.');
+      result.push({name,price,basis});
+    }
+    return result;
+  }
+
   // Split the original time model. Cumulative rounding keeps even a manually
   // overridden machining price intact when it is shown as multiple operations.
   function splitCost(parts, amount) {
@@ -53,7 +78,7 @@
     });
   }
 
-  function processPrices(s, r, count, body, features, extra, markup, setupMin) {
+  function processPrices(s, r, count, body, features, extra, markup, setupMin, custom) {
     const route=s.route || 'auto';
     if (!['auto','turn','mill','mixed'].includes(route)) throw new RangeError('가공 방식을 확인하세요.');
     const round=r.diameter>0 && Number(s.width)===Number(s.height);
@@ -80,6 +105,13 @@
     add('setup','셋업 및 프로그램','주문당 1회 · CAM · '+Number(s.faces||1)+'방향'+(s.jig?' · 전용 지그':'')+
       (blank(s.setupCost)?' · '+setupMin+'분':' · 직접 입력'),r.setup);
     if(extra) add('extra','마감 · 추가비','개당 추가비 × 수량',extra*count);
+    custom.forEach(({name,price,basis},customIndex)=>{
+      const unit=basis==='unit', pending=price===null;
+      const detail=unit
+        ? pending?'개당':'개당 '+price.toLocaleString('ko-KR')+'원 × '+count.toLocaleString('ko-KR')+'개'
+        : '이 품목에 1회';
+      rows.push({id:'custom',label:name,detail,amount:pending?0:price*(unit?count:1),parts:[],customIndex,pending});
+    });
     const raw=rows.reduce((n,p)=>n+p.amount,0), margin=Math.round(raw*markup/100);
     if(margin) add('markup','원가 가산액','원가의 '+markup+'%',margin);
     const rounding=r.subtotal-raw-margin;
@@ -117,6 +149,13 @@
     const hourly = read(s.hourly, '시간당 가공비', defaultHourly);
     const markup = read(s.markup, '원가 가산율', 0);
     const extra = Math.round(read(s.extra, '개당 추가비', 0));
+    const custom = validateProcesses(s.customProcesses);
+    let perUnit=0, perOrder=0, pendingProcesses=0;
+    for(const {price,basis} of custom) {
+      if(price===null) pendingProcesses++;
+      else if(basis==='unit') perUnit+=price;
+      else perOrder+=price;
+    }
 
     const diameter = read(s.barDiameter, '환봉 지름', 0);
     if (diameter && (!bars[s.material] || diameter < Math.max(w,h)))
@@ -155,7 +194,7 @@
     const machining = Math.round(hourly * minutes / 60);
 
     // 견적서의 원 단위 판매단가에 수량을 곱한다. 수량에 따른 자동 할인은 없다.
-    const unit = Math.round((material + machining + extra + setup / count) * (1 + markup / 100));
+    const unit = Math.round((material + machining + extra + perUnit + (setup + perOrder) / count) * (1 + markup / 100));
     const subtotal = unit * count;
     const vat = s.vat ? Math.round(subtotal / 10) : 0;
     const total = subtotal + vat;
@@ -166,6 +205,7 @@
     }
 
     const notes = [];
+    if (pendingProcesses) notes.push('단가 미입력 공정 '+pendingProcesses+'건은 견적 금액에서 제외했습니다.');
     if (diameter) notes.push('환봉은 사용 길이로 안분했습니다. 재고 길이·최소 발주량·배송비·절삭 여유를 따로 확인하세요.');
     if (diameter && diameter < Math.hypot(w,h)) notes.push('사각 단면이라면 환봉 지름이 대각선보다 작습니다. 실제 단면이 들어가는지 확인하세요.');
     if (Math.max(l,w,h) / Math.min(l,w,h) >= 12)
@@ -182,8 +222,8 @@
       notes.push('정밀 공차나 낮은 Ra는 연삭·검사 등 추가 공정이 필요할 수 있습니다.');
     if (faces > 6)
       notes.push('다방향 가공은 3축 장비에서 재고정과 공구 간섭을 확인하세요.');
-    const result={ material, setup, machining, minutes, unit, low, high, subtotal, vat, total, weight, rate, diameter, notes };
-    result.process=processPrices(s,result,count,body,features,extra,markup,setupMin);
+    const result={ material, setup, machining, minutes, unit, low, high, subtotal, vat, total, weight, rate, diameter, notes, pendingProcesses };
+    result.process=processPrices(s,result,count,body,features,extra,markup,setupMin,custom);
     if(!Number.isSafeInteger(result.process.high))throw new RangeError('공정별 금액 범위를 초과했습니다.');
     return result;
   }
@@ -206,6 +246,6 @@
       throw new RangeError('가공비가 반영되지 않습니다. 셋업비와 업체 견적을 확인하세요.');
     return {hourly, target, predicted:at(hourly), difference:at(hourly)-target};
   }
-  root.Pricing = Object.freeze({ materials, estimate, calibrate, defaultHourly, bars });
+  root.Pricing = Object.freeze({ materials, estimate, calibrate, validateProcesses, defaultHourly, bars });
 })(globalThis);
 

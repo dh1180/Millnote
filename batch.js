@@ -5,7 +5,7 @@ const maxJobs=20, imageBudget=android?32000000:100000000;
 function makeJob(item={}){
  const job={name:'새 가공 견적',filename:'',image:'',sample:0,diagram:false,note:'',raw:'',
   status:android?'도면을 선택해 AI로 분석하거나 가공 사양을 입력하세요.':'이미지를 불러오면 이 PC에서 문자를 인식합니다.',...item};
- job.spec={...base,...item.spec};
+ job.spec={...base,...item.spec,customProcesses:Pricing.validateProcesses(item.spec?.customProcesses)};
  if(item.id&&!Object.hasOwn(item.spec||{},'floorSetup'))job.spec.floorSetup=false;
  if(item.id&&job.cad)job.cadId=item.id;
  delete job.id;delete job.date;delete job.groupId;delete job.groupIndex;
@@ -34,7 +34,8 @@ function totals(){
  const rows=jobs.map(estimateJob), missing=rows.filter(x=>!x).length;
  const net=rows.reduce((a,r)=>a+(r?.subtotal||0),0),vat=rows.reduce((a,r)=>a+(r?.vat||0),0);
  const total=net+vat,overflow=!Number.isSafeInteger(total);
- return {rows,missing,overflow,net,vat,total,ok:!missing&&!overflow}
+ const pending=rows.reduce((a,r)=>a+(r?.pendingProcesses||0),0);
+ return {rows,missing,overflow,net,vat,total,pending,ok:!missing&&!overflow}
 }
 function refreshBatch(){
  state.spec=read();
@@ -53,6 +54,7 @@ function refreshBatch(){
  <button data-drop="${i}" title="품목 삭제" aria-label="${esc(j.name)} 삭제">${ic('x')}</button></div>`).join('');
  strip.scrollLeft=pos;
  $('batchStatus').textContent=t.missing?`입력 필요 ${t.missing}건 · 모든 사양을 확인한 후 합계를 표시합니다.`:t.overflow?'합계 계산 범위를 초과했습니다.':`공급가액 ${won(t.net)} · 적용 VAT ${won(t.vat)}`;
+ if(t.pending)$('batchStatus').textContent+=' · 단가 미입력 '+t.pending+'건 제외';
  $('batchTotal').textContent=t.ok?'총 '+won(t.total):'';
 }
 function dropJob(i){
@@ -186,7 +188,7 @@ $('save').onclick=async()=>{
  try{
   for(const [i,j] of jobs.entries()){
    const {cadFile,cadId,...fields}=j;
-   const item={...fields,starter:false,groupId,groupIndex:i,summary:summary(j.spec)+' · '+num(j.spec.qty)+'개 · '+won(t.rows[i].total)};
+   const item={...fields,starter:false,groupId,groupIndex:i,summary:summary(j.spec)+' · '+num(j.spec.qty)+'개 · '+won(t.rows[i].total)+(t.rows[i].pendingProcesses?' · 미입력 공정 제외':'')};
    const id=await call('save',{item});ids.push(id);
    if(j.cad)await saveDrawing(j,id)
   }
@@ -247,7 +249,7 @@ function prepareGroupPrint(t){
     const s=j.spec,r=t.rows[start+i];
     return `<tr><td><b>${start+i+1}. ${esc(j.name)}</b><br>${esc(summary(s))}</td><td>${num(s.qty)}</td><td>${num(r.unit)}</td><td>${num(r.subtotal)}</td><td>${s.vat?num(r.vat):'별도'}</td><td><b>${num(r.total)}</b></td></tr>`
    }).join('')}</tbody></table>
-   ${page+1===pages?`<div class="bill"><p>공급가액　${won(t.net)}</p><p>적용 VAT　${won(t.vat)}</p><div class="box">전체 합계　 ${won(t.total)}</div></div>`:''}
+   ${page+1===pages?`<div class="bill"><p>공급가액　${won(t.net)}</p><p>적용 VAT　${won(t.vat)}</p><div class="box">전체 합계　 ${won(t.total)} ${t.pending?'<small> · 단가 미입력 '+t.pending+'건 제외</small>':''}</div></div>`:''}
    <p class="foot">품목마다 셋업비를 적용했습니다. VAT 별도 품목은 부가세를 더하지 않았습니다.<br>입력 사양과 가정 단가에 따른 참고 견적입니다. 발주 전 도면, 공차, 소재 수급과 작업 시간을 확인하세요.</p>
   </div>`
  }).join('')+groupProcessPrint(jobs,t.rows)

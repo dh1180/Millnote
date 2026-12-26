@@ -58,9 +58,17 @@ final class Approval {
     }
 
     JSONObject analyze(String image) throws Failure, Vision.Failure, IOException {
+        return requestAI(image, false);
+    }
+
+    JSONObject processChat(String message) throws Failure, Vision.Failure, IOException {
+        return requestAI(message, true);
+    }
+
+    private JSONObject requestAI(String input, boolean chat) throws Failure, Vision.Failure, IOException {
         if (!approved() || bearer == null) throw new Failure(REQUIRED);
         try {
-            JSONObject result = Vision.analyze(image, bearer);
+            JSONObject result = chat ? Vision.processChat(input, bearer) : Vision.analyze(input, bearer);
             if (!approved()) throw new Failure(REQUIRED);
             return result;
         } catch (Vision.Failure error) {
