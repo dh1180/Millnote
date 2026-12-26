@@ -169,6 +169,19 @@ function statedPrice(text){
   }
   return values.length===1?values[0]:null;
 }
+function clarify(reply){
+  return {action:'clarify',name:'',price:null,basis:null,reply};
+}
+// This endpoint has no vendor price source. Resolve lookup requests before
+// paying for inference, without creating a quote line or guessing a price.
+function priceInquiry(message){
+  const text=message.normalize('NFKC').replace(/\s+/g,'');
+  if(!/단가|가격|비용|시세|얼마|견적금액/.test(text))return null;
+  if(!/알아|찾아|검색|조사|조회|추정|예측|추천|얼마|알려|적당히|적정|직접정|산출/.test(text))return null;
+  if(statedPrice(message.normalize('NFKC'))!==null)return null;
+  const example=text.includes('원통연마')?'원통연마':'열처리';
+  return clarify('업체 단가를 자동 조회하거나 추정할 수 없어 견적은 그대로예요. ‘보내기 · 무료’로 “'+example+' 추가해 줘”처럼 공정만 먼저 등록할 수 있어요. 단가를 확인한 뒤 추가 내역에서 개당 또는 품목당 1회 금액을 입력해 주세요.');
+}
 function processResult(data,message){
   const obj=completion(data,helium);
   if(!obj||Array.isArray(obj)||typeof obj!=='object'||Object.keys(obj).length!==5||
@@ -181,7 +194,7 @@ function processResult(data,message){
   if(action==='clarify'){
     if(!/[가-힣]/.test(reply)||reply.length>300||unsafeText.test(reply)||
        /[<>₩$]|\d\s*(?:[백천만억]\s*)?원|https?:|sk-or-/i.test(reply))throw Error('result');
-    return {action,name:'',price:null,basis:null,reply};
+    return clarify(reply);
   }
   if(action!=='add'||!/^[가-힣a-zA-Z0-9][가-힣a-zA-Z0-9 .,+/()·%&_-]{0,31}$/u.test(name)||
      !/[가-힣a-zA-Z]/.test(name)||/\d\s*(?:[백천만억]\s*)?원/.test(name))throw Error('result');
@@ -284,6 +297,10 @@ const service = {
       if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1)return error(400);
       const message=typeof body.message==='string'?body.message.trim():'';
       if(chat?!validMessage(message):!allowedImage(body.image))return error(400);
+      if(chat){
+        const guidance=priceInquiry(message);
+        if(guidance)return json(guidance);
+      }
       phase='timer';
       const controller=new AbortController();
       const deadline=Date.now()+profile.timeout;
@@ -319,6 +336,10 @@ const service = {
       if(phase==='validate'){
         const reason=['unexpected model','unexpected effort','result','length','empty','filtered'].includes(e.message)
           ? e.message.replace(' ','_') : 'invalid_json';
+        // Never pass through a partial command or an unverified model reply.
+        if(chat&&['result','length','empty','invalid_json'].includes(reason)){
+          return json(clarify('AI 응답을 확인할 수 없어 견적은 바뀌지 않았어요. ‘보내기 · 무료’로 공정 하나와 알고 있는 단가를 입력하거나, 단가 없이 공정명만 추가해 주세요.'));
+        }
         return diagnose(error(reason==='empty'?422:502,reason));
       }
       return diagnose(error(phase==='upstream'?503:502,phase+'_failed'));

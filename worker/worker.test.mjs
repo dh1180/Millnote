@@ -300,7 +300,23 @@ test('chat never trusts invented or ambiguous prices and charge units',async t=>
   assert.equal(output.basis,wantBasis,message);
  }
 });
-test('chat allows Korean clarifications but blocks unknown commands and malformed outputs',async t=>{
+test('price searches need no paid call and never edit the quote',async t=>{
+ const provider=t.mock.method(globalThis,'fetch',async()=>Response.json(answer(JSON.stringify(proposal))));
+ const message='너가 원통연마 단가 알아내서 입력해줘';
+ for(const text of [message,'원통 연마 가격 검색해서 넣어줘','도금 개당 얼마야?','검사 비용 추정해줘']){
+  const response=await worker.fetch(chat(text),env);
+  assert.equal(response.status,200);
+  const {reply,...fields}=await response.json();
+  assert.deepEqual(fields,{action:'clarify',name:'',price:null,basis:null});
+  assert.match(reply,/자동 조회/);
+  if(text===message)assert.match(reply,/원통연마 추가/);
+ }
+ assert.equal((await worker.fetch(chat(message,{Authorization:'invalid'}),env)).status,401);
+ assert.equal(provider.mock.callCount(),0);
+ await worker.fetch(chat('알아본 열처리 단가 개당 3000원 추가'),env);
+ assert.equal(provider.mock.callCount(),1);
+});
+test('chat replaces invalid output with a safe clarification and still rejects provider mismatches',async t=>{
  let response;
  t.mock.method(globalThis,'fetch',async()=>Response.json(response));
  const run=async obj=>{
@@ -312,10 +328,22 @@ test('chat allows Korean clarifications but blocks unknown commands and malforme
  for(const change of [{action:'delete'},{name:''},{name:'가'.repeat(33)},{name:'<script>'},{name:'열처리 100원'},
      {price:-1},{price:1000000001},{price:'3000'},{price:3.1},{basis:'hour'},{basis:undefined},{extra:'private'},
      {...clarify,reply:'<script>스크립트</script>'},{...clarify,reply:'가'.repeat(301)},{...clarify,reply:'열처리 50만원'}]){
-  assert.equal((await run({...proposal,...change})).status,502,JSON.stringify(change));
+  const r=await run({...proposal,...change});
+  assert.equal(r.status,200);
+  const {reply,...fields}=await r.json();
+  assert.deepEqual(fields,{action:'clarify',name:'',price:null,basis:null});
+  assert.match(reply,/견적은 바뀌지/);
+  assert.doesNotMatch(reply,/스크립트|50만원|private/);
  }
- for(const bad of [answer('private'),answer(JSON.stringify(proposal),legacy.model),
-     answer(JSON.stringify(proposal),MODEL,'length'),{...answer(JSON.stringify(proposal)),reasoning_effort:'high'}]){
+ for(const bad of [answer('private'),answer(''),answer(JSON.stringify(proposal),MODEL,'length')]){
+  response=bad;
+  const r=await worker.fetch(chat('열처리 추가'),env);
+  assert.equal(r.status,200);
+  const obj=await r.json();
+  assert.equal(obj.action,'clarify');
+  assert.doesNotMatch(obj.reply,/private/);
+ }
+ for(const bad of [answer(JSON.stringify(proposal),legacy.model),{...answer(JSON.stringify(proposal)),reasoning_effort:'high'}]){
   response=bad;
   const r=await worker.fetch(chat('열처리 추가'),env);
   assert.equal(r.status,502);
