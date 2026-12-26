@@ -102,6 +102,99 @@ function setQty(q){if(busy)return;$('qty').value=Math.max(1,Math.min(999999,q));
 $('less').onclick=()=>setQty(+$('qty').value-1);
 $('more').onclick=()=>setQty(+$('qty').value+1);
 function row(a,b){return `<div class="line"><span>${a}</span><b>${b}</b></div>`}
+const requiredQuote=['material','length','width','height'];
+const missingQuote=s=>requiredQuote.filter(k=>!s[k]);
+const missingNames=s=>missingQuote(s).map(k=>fieldNames[k]).join(' · ');
+function roundSuggestion(s){
+ if(state.sourcePages>1||state.cad||state.sample)return null;
+ return Extract.roundHint(state.filename,s);
+}
+function trialStock(s,hint){
+ if(s.barDiameter!=='')return s.barDiameter;
+ // A visible simulation only. The user must confirm the blank before it is saved.
+ return hint && Pricing.bars[s.material] && hint.width<=9995 ? Number((hint.width+5).toFixed(4)) : '';
+}
+function trialPrices(s){
+ const hint=roundSuggestion(s);
+ // Never count a simulated result in current, batch totals, storage or print.
+ const trial={...s,...hint};
+ if(!trial.width||!trial.length||!trial.height||Object.keys(schema).some(k=>$(k).validity.badInput))return;
+ const materials=s.material?[s.material]:['S45C','SUS304'];
+ const rows=[];
+ for(const material of materials){
+  const spec={...trial,material};
+  spec.barDiameter=trialStock(spec,hint);
+  const r=estimateJob({spec});
+  if(!r)return;
+  rows.push({material,r});
+ }
+ const stock=rows[0].r.diameter;
+ const basis=hint?'파일명 기준 Ø'+hint.width+' × '+hint.length+'L':'입력 치수 기준';
+ const blank=stock?'환봉 Ø'+stock:'각재';
+ return {rows,basis:basis+' · '+blank+' 가정 · '+num(s.qty)+'개 · '+(s.vat?'VAT 포함':'VAT 별도')};
+}
+function showQuotePreview(s){
+ const panel=$('quotePreview'),button=$('completeSpec');
+ panel.replaceChildren();panel.hidden=true;$('figure').hidden=false;
+ $('sumLabel').textContent='예상 견적 금액';
+ const missing=missingQuote(s);
+ button.hidden=!missing.length;button.disabled=busy;
+ if(!missing.length)return;
+ button.textContent='재질·치수 확인';
+ const preview=trialPrices(s);
+ if(!preview)return;
+ $('sumLabel').textContent=s.material?'치수 가정 견적':'재질별 참고 금액';
+ panel.innerHTML=preview.rows.map(({material,r})=>row(material+' 가정',won(r.total))).join('');
+ const details=s.slots>0||s.holes>0||s.pockets>0||s.taps>0||s.boss||s.curved||s.cross;
+ $('unit').textContent=preview.basis+' · '+(details?'입력한 가공 형상 기준':'홀·홈 등 세부 형상 미반영')+' · '+missingNames(s)+' 확인 필요';
+ panel.hidden=false;$('figure').hidden=true;
+}
+$('completeSpec').onclick=()=>{
+ if(busy)return;
+ const s=read(),hint=roundSuggestion(s),draft={...s,...hint};
+ const suggestion=hint?'<p class="missingInfo">파일명 기준 외경 Ø'+hint.width+' mm, 길이 '+hint.length+' mm입니다. 완성 치수와 대조하세요. 환봉은 외경에 5 mm를 더한 예시이므로 실제 지름을 확인하세요.</p>':'';
+ const inputs=['length','width','height','barDiameter','qty'].map(k=>{
+  const [label,unit,min,max,step='any']=k==='qty'?['수량','개',1,999999,1]:schema[k];
+  return '<label>'+label+' ('+unit+')<input type="number" id="draft_'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(draft[k])+'" '+(k==='barDiameter'?'placeholder="빈칸은 각재"':'required')+'></label>';
+ }).join('');
+ dialog('견적 사양 확인',suggestion+'<p>재질과 치수를 확인하세요. 가공 형상과 단가는 현재 입력값을 사용합니다.</p><div class="quoteInputs"><label>재질<select id="draft_material">'+$('material').innerHTML+'</select></label>'+inputs+'</div><div id="quoteCheck" class="box" role="status"></div>',
+  [cancel,['견적에 적용',()=>{
+   const spec=update();
+   if(!spec)return;
+   fill(Object.fromEntries([...requiredQuote,'barDiameter','qty'].map(k=>[k,spec[k]])));
+   dirty=true;closeDialog();tab('spec');calculate();
+   if(!current)return;
+   state.status=$('status').textContent='사양 확인 완료 · 가공 형상과 공차, 셋업 방향을 대조하세요.';
+  },'primary']]);
+ const grade=$('draft_material'),bar=$('draft_barDiameter'),apply=$('modalActions').lastChild;
+ grade.value=s.material;
+ function update(){
+  const spec={...s,material:grade.value};
+  apply.disabled=true;
+  try{
+   for(const k of ['length','width','height','barDiameter','qty']){
+    const el=$('draft_'+k);
+    if(!el.checkValidity())throw Error((fieldNames[k]||'수량')+' 값을 확인하세요.');
+    spec[k]=el.disabled?'':el.value;
+   }
+   const r=estimateJob({spec});
+   if(!r){
+    Pricing.estimate(spec,+spec.qty);
+    throw Error('가공 사양과 단가 설정을 확인하세요.');
+   }
+   $('quoteCheck').textContent=num(spec.qty)+'개 · '+won(r.total)+' · '+(s.vat?'VAT 포함':'VAT 별도')+' · '+processName(r);
+   apply.disabled=false;
+   return spec;
+  }catch(e){$('quoteCheck').textContent=e.message}
+ }
+ function stock(){
+  bar.disabled=!Pricing.bars[grade.value];
+  bar.value=bar.disabled?'':trialStock({...s,material:grade.value},hint);
+  update();
+ }
+ $('modalContent').querySelector('.quoteInputs').oninput=e=>e.target===grade?stock():update();
+ stock();
+};
 function calculate(){
  $('barDiameter').disabled=busy||!Pricing.bars[$('material').value];
  const s=read(),q=Number(s.qty);
@@ -109,7 +202,7 @@ function calculate(){
  $('unitHead').textContent=s.range?'단가 ±20% (VAT 별도)':'단가 (VAT 별도)';
  current=null;
  try{
-  if(!s.material || !s.width || !s.height || !s.length)throw Error('재질과 길이·폭·두께를 입력하세요.');
+  if(missingQuote(s).length)throw Error(missingNames(s)+' 입력이 필요합니다.');
   if(!$('qty').checkValidity()||!q)throw Error('수량은 1~999,999 사이 정수로 입력하세요.');
   for(const k in schema)if(!$(k).checkValidity())throw Error(fieldNames[k]+' 입력값을 확인하세요.');
   if(s.route==='mixed'&&!$('turnShare').checkValidity())throw Error('공정 세부 설정에서 선반 비중을 확인하세요.');
@@ -126,6 +219,7 @@ function calculate(){
   $('total').textContent='—';$('unit').textContent=e.message;$('duration').textContent='';$('stripe').replaceChildren();$('breakdown').textContent='필수 항목을 채우면 견적이 계산됩니다.';$('tierRows').replaceChildren();
   $('auto').textContent=e.message;$('warnings').textContent=state.note||'재질과 외형 치수를 먼저 확인하세요.';
  }
+ showQuotePreview(s);
  $('jumpProcess').hidden=!current;
  refreshBatch();
 }
@@ -140,6 +234,8 @@ function stage(reset=true){
  $('name').textContent=state.name;$('filename').textContent=state.filename||'';
  $('samples').innerHTML=(state.sample?'예제 '+state.sample:'예제 보기')+ic('down');
  $('status').textContent=state.status;$('evidence').hidden=!state.image;
+ $('rotate').hidden=!!state.sample;
+ orientPreview();
  if(reset)fit();calculate()
 }
 async function loadShaft(){
@@ -172,6 +268,23 @@ $('nameBtn').onclick=()=>{
  },'primary']]);$('newName').select();$('newName').onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing)$('modalActions').lastChild.click()}
 };
 const fit=installDrawingZoom(document,android,()=>!!state.image&&!busy);
+// Preserve the original raster. Rotate once from source for the next AI call.
+function orientPreview(){
+ const image=$('image'),angle=state.rotation||0;
+ const {clientWidth:w,clientHeight:h}=$('art');
+ image.removeAttribute('style');
+ if(angle)image.style.transform='rotate('+angle+'deg)';
+ if(angle%180){
+  const bottom=window.innerWidth<=875?46:0;
+  image.style.cssText+=';padding:0;width:'+Math.max(h-bottom,1)+'px;height:'+w+'px;top:'+((h-w-bottom)/2)+'px;left:'+((w-h+bottom)/2)+'px;';
+ }
+}
+new ResizeObserver(orientPreview).observe($('art'));
+$('rotate').onclick=()=>{
+ if(busy||!state.image||state.sample)return;
+ state.rotation=((state.rotation||0)+90)%360;
+ dirty=true;fit();orientPreview();
+};
 function lock(label){
  busy=!!label;$('busy').textContent=label||'';$('busy').hidden=!busy;
  for(const k of [...all,'calibrate','batchAI','addDrawing','batchDetails','save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty','cadLink','cadExport'])$(k).disabled=busy;
@@ -182,14 +295,16 @@ function lock(label){
 function rawData(file){return new Promise((resolve,reject)=>{
  const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('파일을 읽을 수 없습니다.'));r.readAsDataURL(file)
 })}
-async function normalize(image,always=false){
+async function normalize(image,always=false,angle=0){
  const img=new Image();img.src=image;
  try{await img.decode()}catch{throw Error('열 수 없는 이미지입니다. PNG 또는 JPG로 다시 저장해 주세요.')}
  if(img.width*img.height>48000000)throw Error('4,800만 픽셀 이하 이미지를 선택하세요.');
- if(!always&&(!android||Math.max(img.width,img.height)<=2300&&image.length<4800000)&&/^data:image\/(png|jpeg);base64,/.test(image)&&image.length<16000000&&Math.max(img.width,img.height)<=5000)return image;
+ if(!angle&&!always&&(!android||Math.max(img.width,img.height)<=2300&&image.length<4800000)&&/^data:image\/(png|jpeg);base64,/.test(image)&&image.length<16000000&&Math.max(img.width,img.height)<=5000)return image;
  const factor=Math.min(1,(android?2300:always?3200:4400)/Math.max(img.width,img.height));
- const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*factor));c.height=Math.max(1,Math.round(img.height*factor));
- const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+ const w=Math.max(1,Math.round(img.width*factor)),h=Math.max(1,Math.round(img.height*factor));
+ const c=document.createElement('canvas');c.width=angle%180?h:w;c.height=angle%180?w:h;
+ const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+ ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(img,-w/2,-h/2,w,h);
  const png=c.toDataURL();const result=png.length<(android?4800000:12000000)?png:c.toDataURL('image/jpeg',.93);
  if(result.length>17500000||result==='data:,')throw Error('도면 영역만 잘라서 다시 시도하세요.');
  return result;
@@ -198,7 +313,9 @@ const aiFields=['material','length','width','height','holes','slots','pockets','
 function safeFields(vals){
  const result={};
  for(const k of aiFields){
-  const v=vals[k];
+  let v=vals[k];
+  if(k==='material'&&typeof v==='string')v=v.trim().toUpperCase().replace(/^STS(304|316)$/,'SUS$1');
+  if(k in schema && typeof v==='string' && /^\d+(?:\.\d+)?$/.test(v.trim()))v=Number(v);
   if(k==='material'){if(Pricing.materials.some(m=>m.id===v))result[k]=v}
   else if(k in flags){if(typeof v==='boolean')result[k]=v}
   else if(typeof v==='number'&&Number.isFinite(v)&&v>=schema[k][2]&&v<=schema[k][3]&&(!schema[k][4]||Number.isInteger(v)))result[k]=v;
@@ -229,7 +346,7 @@ async function vision(){
  finally{lock('')}
 }
 async function analyzeDrawing(image){
- const result=await call('analyze',{image:await normalize(image,true)});
+ const result=await call('analyze',{image:await normalize(image,true,state.rotation||0)});
  if(result?._usedModel!==visionModel)throw Error('Gemini Helium 응답을 확인할 수 없어 결과를 적용하지 않았습니다.');
  return result;
 }
@@ -237,11 +354,40 @@ $('vision').onclick=vision;
 function review(result,position=''){
  const spec=safeFields(result),note=typeof result.note==='string'?result.note.slice(0,500):'';
  const keys=Object.keys(spec),used=typeof result._usedModel==='string'?result._usedModel:'';
- dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b>${used?'<p>분석 모델　'+esc(used)+' · 추론 중간</p>':''}<p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
- const chosen=Object.fromEntries(keys.filter(k=>$('ai_'+k).checked).map(k=>[k,spec[k]]));
- if(!Object.keys(chosen).length)throw Error('사양을 하나 이상 선택하세요.');
- if(chosen.material && chosen.material!==$('material').value)$('barDiameter').value='';fill(chosen);state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · '+(used?used+' · ':'')+'도면과 대조하세요.';state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec')
- },'primary']]:[['닫기',closeDialog]])
+ function chosenFields(){
+  return Object.fromEntries(keys.filter(k=>$('ai_'+k).checked).map(k=>[k,spec[k]]));
+ }
+ function summary(){
+  const pending={...read(),...chosenFields()};
+  const missing=missingQuote(pending),panel=$('reviewPrice');
+  if(!missing.length){
+   panel.hidden=true;
+   return;
+  }
+  panel.hidden=false;
+  const preview=trialPrices(pending);
+  panel.textContent=missingNames(pending)+' 확인 필요 · '+(keys.length?'선택한 값을 적용한 뒤 ':'')+'재질·치수 확인에서 입력하세요.';
+  if(preview){
+   const prices=preview.rows.map(({material,r})=>material+' 가정 '+won(r.total));
+   panel.textContent+='\n참고 금액 · '+prices.join(' / ')+'\n'+preview.basis;
+  }
+ }
+ const checks=keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('');
+ const html=`<b>${esc(state.filename)}</b>${used?'<p>분석 모델　'+esc(used)+' · 추론 중간</p>':''}
+  <div id="reviewPrice" class="box missingInfo" role="status"></div>
+  ${note?'<div class="box">'+esc(note)+'</div>':''}
+  ${checks?'<p>적용할 값만 체크하세요. 나머지 값과 단가 설정은 유지됩니다.</p>'+checks:'<p>자동으로 적용할 값이 없습니다. 가공 사양을 직접 입력하세요.</p>'}`;
+ dialog('AI 분석 결과 확인'+position,html,keys.length?[cancel,['선택한 값 적용',()=>{
+  const chosen=chosenFields();
+  if(!Object.keys(chosen).length)throw Error('사양을 하나 이상 선택하세요.');
+  if(chosen.material&&chosen.material!==$('material').value)$('barDiameter').value='';
+  fill(chosen);
+  state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · '+(used?used+' · ':'')+'도면과 대조하세요.';
+  state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec');
+  if(!position&&!current)$('sumLabel').scrollIntoView({block:'center'});
+ },'primary']]:[['닫기',closeDialog]]);
+ for(const k of keys)$('ai_'+k).onchange=summary;
+ summary();
 }
 $('formula').onclick=()=>{
  const s=read(),m=Pricing.materials.find(o=>o.id===s.material);

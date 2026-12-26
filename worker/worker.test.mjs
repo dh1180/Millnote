@@ -122,7 +122,7 @@ test('1.9 pins Gemini Helium Medium, a bounded budget and strict provider routin
  assert.deepEqual(b.provider,{allow_fallbacks:false,require_parameters:true,
    max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}});
  assert.equal(b.models,undefined);
- assert.equal(b.response_format.type,'json_object');
+ assert.equal(b.response_format.type,'json_schema');
  assert.equal(b.messages[1].content[0].image_url.url,image);
  assert.throws(()=>sanitize(answer(undefined,legacy.model)),/unexpected model/);
  assert.throws(()=>sanitize(answer(undefined,MODEL),legacy),/unexpected model/);
@@ -195,4 +195,33 @@ test('diagnose provider failures without replaying or forwarding upstream detail
    assert.equal(f.mock.callCount(),1);
    f.mock.restore();
  }
+});
+
+
+test('Helium requests a closed, nullable schema and keeps unknowns out of the app',()=>{
+ const format=requestBody(image).response_format;
+ assert.equal(format.json_schema.strict,true);
+ const {type,properties,additionalProperties,required}=format.json_schema.schema;
+ assert.equal(type,'object');
+ assert.equal(additionalProperties,false);
+ const fields='material length width height holes slots pockets taps tolerance ra boss cross curved faces jig note'.split(' ');
+ assert.deepEqual(required,fields);
+ assert.deepEqual(Object.keys(properties),fields);
+ for(const key of fields)assert.deepEqual(properties[key].anyOf[1],{type:'null'});
+ assert.equal(properties.length.anyOf[0].type,'number');
+ assert.equal(properties.holes.anyOf[0].type,'integer');
+ assert.equal(properties.curved.anyOf[0].type,'boolean');
+ assert.ok(properties.material.anyOf[0].enum.includes('S45C'));
+ const blank=Object.fromEntries(fields.map(key=>[key,null]));
+ assert.throws(()=>sanitize(answer(JSON.stringify(blank))),/empty/);
+ const known={length:30,width:100,height:100,slots:1,taps:0,curved:false,note:'재질 확인 필요'};
+ const r=sanitize(answer(JSON.stringify({...blank,...known})));
+ assert.deepEqual(JSON.parse(r.choices[0].message.content),known);
+});
+
+test('reject invalid field types, grades and unrelated keys even if schema enforcement fails',()=>{
+ const raw={material:'unspecified',length:'25mm',width:0,height:-1,jig:'true',holes:1.5,slots:-1,
+   taps:0,faces:0,note:false,constructor:'x',hourly:1,qty:100,price:1};
+ const r=sanitize(answer(JSON.stringify(raw)));
+ assert.deepEqual(JSON.parse(r.choices[0].message.content),{taps:0});
 });

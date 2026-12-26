@@ -79,3 +79,17 @@ pre{padding:10px;background:#f5f7fb;white-space:pre-wrap;overflow-wrap:anywhere;
 body{scrollbar-width:thin}#toast{width:max-content}.figure{overflow-wrap:anywhere}#amountNumber{white-space:normal}.line label.check{font-size:12px;color:#61748c}#unit{overflow-wrap:anywhere}#modalContent{word-break:keep-all;overflow-wrap:anywhere}
 
 .costactions{flex-wrap:wrap}.costactions label{margin-right:auto}.costactions button{padding:0 11px}#trialResult{font-size:13px;line-height:1.6;overflow-wrap:anywhere}#modalContent .probeResult{background:#eff6ff;color:#2453b5;border-radius:7px;padding:9px;}#modalContent .probeError{background:#fff1ef;color:#9c3219;}
+
+/* Unconfirmed figures stay separate from the order total and print view. */
+#quotePreview{display:grid;gap:6px;margin:10px 0}
+#quotePreview .line{position:relative;font-size:13px;color:#deebff;gap:8px;flex-wrap:wrap}
+#quotePreview .line>span{font-size:14px;color:#deebff}
+#quotePreview b{font-size:19px;line-height:1.25;color:white}
+#completeSpec{position:relative;margin-top:10px;padding:0 13px;height:34px;color:#153563;background:#eef5ff;border:none}
+#completeSpec:hover{background:white}
+#modalContent .quoteInputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}
+#modalContent .quoteInputs label{min-width:0;margin:0}
+#modalContent .quoteInputs input,#modalContent .quoteInputs select{margin-top:4px;padding:0 8px}
+#quoteCheck{font-weight:600;color:#18459d}
+#modalContent .missingInfo{padding:10px 12px;border-radius:8px;background:#fff4df;color:#784812;line-height:1.6}
+#zoom #rotate svg{stroke-width:2}
