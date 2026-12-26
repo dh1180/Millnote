@@ -10,7 +10,7 @@ $root = $PSScriptRoot
 $repo = Split-Path -Parent $root
 $out = Join-Path $root "out"
 $private = Join-Path $root "private\vision"
-$target = Join-Path $out "Millnote-1.6.apk"
+$target = Join-Path $out "Millnote-1.7.apk"
 if (!$IsWindows) { throw "Run this build script on Windows." }
 if ($Keystore) {
     if (!(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "The supplied PKCS#12 file was not found." }
@@ -57,7 +57,6 @@ function Invoke-MillnoteTool([string]$Tool, [string[]]$Parameters, [string]$Secr
     $spec.RedirectStandardOutput = $true
     $spec.RedirectStandardError = $true
     foreach ($arg in $Parameters) { $spec.ArgumentList.Add($arg) }
-    [void]$spec.Environment.Remove("MILLNOTE_APP_ACCESS")
     [void]$spec.Environment.Remove("MILLNOTE_SIGN_PASS")
     if ($Secret) { $spec.Environment["MILLNOTE_SIGN_PASS"] = $Secret }
     $proc = [Diagnostics.Process]::Start($spec)
@@ -112,23 +111,18 @@ $id = [Guid]::NewGuid().ToString("N")
 $stage = Join-Path $out "work-$id"
 foreach ($dir in @("assets","classes","dex")) { [void][IO.Directory]::CreateDirectory("$stage\$dir") }
 try {
-    # Only a replaceable, drawing-only relay pass is used here. Never supply a provider key.
-    $access = $env:MILLNOTE_APP_ACCESS
-    if (!$access -or $access -cnotmatch '\A[0-9a-fA-F]{64}\z') {
-        throw "Set MILLNOTE_APP_ACCESS to the 64-character hexadecimal Millnote relay pass."
-    }
-    $generated = 'package com.millnote.vision; final class RelayAccess { static final String PASS = "' + $access + '"; }'
-    [IO.File]::WriteAllText("$stage\RelayAccess.java", $generated, [Text.Encoding]::ASCII)
     Copy-Item -LiteralPath "$repo\bundle.html" -Destination "$stage\assets\index.html"
     $html = [IO.File]::ReadAllText("$stage\assets\index.html")
-    if ($html -match '@@[\w.-]+@@' -or !$html.Contains("MillnoteNative") -or !$html.Contains("millnoteReceive")) {
+    if ($html -match '@@[\w.-]+@@' -or !$html.Contains("MillnoteNative") -or !$html.Contains("millnoteReceive") -or
+        !$html.Contains("accessStatus") -or !$html.Contains("accessRequest")) {
         throw "Missing bundle assets or Android bridge."
     }
     [void](Invoke-MillnoteTool $aapt @("compile","--dir","$root\res","-o","resources.zip"))
     [void](Invoke-MillnoteTool $aapt @("link","--manifest","$root\AndroidManifest.xml","-I",$platform,
         "-A","assets","-o","unsigned.apk","resources.zip"))
     [void](Invoke-MillnoteTool "$bin\javac.exe" @("-encoding","UTF-8","-source","8","-target","8","-g:none",
-        "-classpath",$platform,"-d","classes","$root\MainActivity.java","$root\Vision.java","RelayAccess.java"))
+        "-classpath",$platform,"-d","classes","$root\MainActivity.java","$root\Vision.java",
+        "$root\DeviceToken.java","$root\Approval.java"))
     [void](Invoke-MillnoteTool "$bin\jar.exe" @("--create","--file","program.jar","-C","classes","."))
     [void](Invoke-MillnoteTool $java @("-cp","$tools\lib\d8.jar","com.android.tools.r8.D8","--release",
         "--min-api","26","--lib",$platform,"--output","dex","program.jar"))
@@ -150,7 +144,7 @@ try {
     [void](Invoke-MillnoteTool $align @("-c","4","signed.apk"))
     $info = Invoke-MillnoteTool $aapt @("dump","badging","signed.apk")
     if ($info -notmatch "(?m)^(min)?sdkVersion:'26'") { throw "APK requires the wrong Android version." }
-    foreach ($text in @("package: name='com.millnote.vision'", "versionCode='16'", "versionName='1.6'",
+    foreach ($text in @("package: name='com.millnote.vision'", "versionCode='17'", "versionName='1.7'",
         "targetSdkVersion:'35'", "launchable-activity: name='com.millnote.vision.MainActivity'",
         "uses-permission: name='android.permission.INTERNET'")) {
         if (!$info.Contains($text)) { throw "APK manifest check failed for $text" }

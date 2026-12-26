@@ -3,7 +3,28 @@
 @@mobile.css@@
 @@batch.css@@
 @@import.css@@
-@@process.css@@</style></head><body>
+@@process.css@@
+@@access.css@@</style></head><body class="locked">
+<div id="accessGate" aria-labelledby="gateTitle" role="main">
+ <section class="accessPanel">
+  <div class="brand"><svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
+  <div aria-live="polite"><h1 id="gateTitle">사용 권한 확인 중</h1><p id="gateHint">이 기기의 승인 상태를 확인하고 있습니다.</p></div>
+  <div id="gateDevice" hidden>
+   <div><span>기기 코드</span><span id="gatePlatform"></span></div>
+   <strong id="gateCode"></strong>
+   <div id="gateApplicant" hidden></div>
+  </div>
+  <form id="gateForm" hidden>
+   <label for="gateName">신청자 이름 또는 별명</label>
+   <input id="gateName" type="text" placeholder="관리자가 알아볼 수 있는 이름" required maxlength="32" autocomplete="off">
+   <small>관리자에게 이름과 기기 코드, 운영체제가 표시됩니다.</small>
+   <button id="gateSubmit" class="primary" type="submit">사용 신청</button>
+  </form>
+  <p id="gateError" role="alert" hidden></p>
+  <button id="gateRefresh" type="button" class="primary" hidden>승인 상태 확인</button>
+  <div class="gateFoot"><span>사용하려면 인터넷 연결이 필요합니다.</span><span>v1.7</span></div>
+ </section>
+</div>
 <header><nav class="wrap"><div class="brand"><svg viewBox="0 0 36 36" width="34" height="34"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
 <div class="navs"><button id="editorNav" class="active" data-ic="edit">견적 작성</button><button id="historyBtn" data-ic="archive">보관함</button></div>
 <div class="right actions"><button class="subtle" id="settings" aria-label="설정" title="설정" data-ic="gear">설정</button><span class="vr"></span><button id="create" data-ic="plus">새 견적</button></div></nav></header>
@@ -57,11 +78,11 @@
 <div id="stripe"></div><div id="breakdown"></div></section>
 <section class="tiers"><div class="line"><h2>수량별 단가 비교</h2><label class="check" title="시장 가격 범위가 아닌 계산 단가의 단순 변동 가정입니다."><input type="checkbox" id="range">±20% 가정</label></div><table><thead><tr><th>수량</th><th id="unitHead">단가 (VAT 별도)</th><th>공급가액</th></tr></thead><tbody id="tierRows"></tbody></table></section>
 </div></div>
-<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.6</span></footer></main>
+<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.7</span></footer></main>
 <div id="drag" hidden>도면을 놓아 추가하세요</div><div id="toast" role="status" hidden></div>
 <dialog id="modal"><div class="line"><h2 id="modalTitle"></h2><button id="close" data-ic="x" title="닫기"></button></div><div id="modalContent"></div><div id="modalActions" class="actions"></div></dialog>
 <div id="print"></div>
 <script type="text/plain" id="shaftArt">@@shaft.svg@@</script>
 <script>const examples=['','data:image/png;base64,@@drawing.png@@','data:image/png;base64,@@block.png@@'];</script>
-<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@process.js@@</script><script>@@batch.js@@</script></body></html>
+<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@process.js@@</script><script>@@batch.js@@</script><script>@@access.js@@</script></body></html>
 

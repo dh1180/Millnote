@@ -1,0 +1,222 @@
+package com.millnote.vision;
+
+import org.json.JSONObject;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.net.URLStreamHandler;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.cert.Certificate;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.net.ssl.HttpsURLConnection;
+
+/** Standalone JVM checks. Uses local test keys, a fake clock and an in-memory HTTPS transport. */
+public final class ApprovalTests {
+    private static final String PICTURE = "data:image/jpeg;base64,/9j/AA==";
+    private static final String OK = "{\"model\":\"google/gemma-4-31b-it:free\",\"choices\":[{" +
+        "\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"length\\\":120}\"}}]}";
+    private static final String CODE = "A2C4E6001234";
+    private static int checks, loads, calls;
+    private static long now = 1000;
+    private static String token, reply;
+    private static int status = 200, drawingStatus = 200;
+    private static FakeConnection last, drawing;
+    private static volatile String slow;
+    private static CountDownLatch entered, resume;
+
+    private static final class FakeConnection extends HttpsURLConnection {
+        final ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        final boolean vision;
+        boolean closed;
+        FakeConnection(URL url) {
+            super(url);
+            vision = url.getPath().equals("/v1/drawing");
+        }
+        @Override public OutputStream getOutputStream() { return sent; }
+        @Override public InputStream getInputStream() {
+            return new ByteArrayInputStream((vision ? OK : reply).getBytes(StandardCharsets.UTF_8));
+        }
+        @Override public int getResponseCode() throws SocketTimeoutException {
+            if (url.getPath().equals(slow)) {
+                entered.countDown();
+                try {
+                    if (!resume.await(4,TimeUnit.SECONDS)) throw new SocketTimeoutException();
+                } catch (InterruptedException e) { throw new SocketTimeoutException(); }
+            }
+            if (status == -1) throw new SocketTimeoutException(token);
+            return vision ? drawingStatus : status;
+        }
+        @Override public void connect() {}
+        @Override public void disconnect() { closed = true; }
+        @Override public boolean usingProxy() { return false; }
+        @Override public String getCipherSuite() { return "mock"; }
+        @Override public Certificate[] getLocalCertificates() { return null; }
+        @Override public Certificate[] getServerCertificates() { return null; }
+        int specifiedLength() { return fixedContentLength; }
+    }
+
+    private static void require(boolean passed, String test) {
+        if (!passed) throw new AssertionError(test);
+        checks++;
+    }
+    private static void testSealing() throws Exception {
+        KeyGenerator generator = KeyGenerator.getInstance("AES");
+        generator.init(256);
+        SecretKey key = generator.generateKey();
+        byte[] sealed = DeviceToken.generate(key);
+        token = DeviceToken.unwrap(key, sealed);
+        require(token.matches("[a-f0-9]{64}") && sealed.length == 61, "random 256-bit token");
+        require(DeviceToken.unwrap(key, sealed).equals(token), "same token after reload");
+        require(!DeviceToken.unwrap(key, DeviceToken.generate(key)).equals(token), "fresh installation");
+        try {
+            DeviceToken.unwrap(generator.generateKey(), sealed);
+            throw new AssertionError("wrong key");
+        } catch (GeneralSecurityException expected) { checks++; }
+        sealed[sealed.length - 1] ^= 1;
+        try {
+            DeviceToken.unwrap(key, sealed);
+            throw new AssertionError("tampered record");
+        } catch (GeneralSecurityException expected) { checks++; }
+    }
+    private static String response(String state) throws Exception {
+        return new JSONObject().put("status", state).put("name", state.equals("new") ? "" : "홍길동")
+            .put("code", CODE).put("secret", token).toString();
+    }
+    private static void checkRequest(FakeConnection conn, String path) {
+        require(conn.getURL().toString().equals(Approval.ORIGIN + path), "fixed HTTPS endpoint");
+        require(conn.closed && !conn.getInstanceFollowRedirects() && !conn.getUseCaches()
+            && conn.getRequestMethod().equals("POST"), "no redirects or caches");
+        require(("Bearer " + token).equals(conn.getRequestProperty("Authorization")), "device bearer");
+        require(conn.specifiedLength() == conn.sent.size(), "request size");
+    }
+    private static void refused(Approval approval, boolean submit, Object name, int requests) {
+        int before = calls;
+        try {
+            approval.check(submit, name);
+            throw new AssertionError("invalid access result accepted");
+        } catch (Approval.Failure error) {
+            require(!approval.approved() && before + requests == calls &&
+                !error.getMessage().contains(token) && error.getMessage().matches(".*[가-힣].*"),
+                "rejected without credential disclosure");
+        }
+    }
+    private static void blocked(Approval approval) throws Exception {
+        int before = calls;
+        try {
+            approval.analyze(PICTURE);
+            throw new AssertionError("drawing reached server without access");
+        } catch (Approval.Failure error) {
+            require(Approval.REQUIRED.equals(error.getMessage()) && before == calls, "denied locally");
+        }
+    }
+    private static void delay(String path) {
+        slow = path;
+        entered = new CountDownLatch(1);
+        resume = new CountDownLatch(1);
+    }
+    private static void race(Approval approval) throws Exception {
+        reply = response("approved");
+        approval.check(false, null);
+        delay("/v1/drawing");
+        FutureTask<JSONObject> analysis = new FutureTask<>(() -> approval.analyze(PICTURE));
+        new Thread(analysis).start();
+        require(entered.await(2,TimeUnit.SECONDS), "drawing started");
+        try {
+            approval.check(false, null);
+            require(!analysis.isDone() && approval.approved(), "poll during long analysis");
+        } finally { resume.countDown(); }
+        require(analysis.get(2,TimeUnit.SECONDS).getInt("length")==120, "successful drawing");
+        checkRequest(drawing, "/v1/drawing");
+        delay("/v1/access/status");
+        FutureTask<Boolean> poll = new FutureTask<>(() -> {
+            try { approval.check(false, null); return true; }
+            catch (Approval.Failure denied) { return false; }
+        });
+        new Thread(poll).start();
+        require(entered.await(2,TimeUnit.SECONDS), "status started");
+        drawingStatus = 403;
+        try {
+            approval.analyze(PICTURE);
+            throw new AssertionError("403 accepted");
+        } catch (Vision.Failure denied) {
+            require(Approval.REQUIRED.equals(denied.getMessage()) && !approval.approved(), "403 clears lease");
+        } finally { resume.countDown(); }
+        require(!poll.get(2,TimeUnit.SECONDS) && !approval.approved(), "prior approval cannot undo a 403");
+        blocked(approval);
+    }
+
+    public static void main(String[] args) throws Exception {
+        testSealing();
+        URL.setURLStreamHandlerFactory(protocol -> "https".equals(protocol) ? new URLStreamHandler() {
+            @Override protected HttpsURLConnection openConnection(URL url) {
+                calls++;
+                FakeConnection conn = new FakeConnection(url);
+                if (conn.vision) drawing = conn;
+                else last = conn;
+                return conn;
+            }
+        } : null);
+        Approval approval = new Approval(() -> now, () -> { loads++; return token; });
+        blocked(approval);
+        refused(new Approval(() -> now, () -> { throw new IllegalStateException(token); }), false, null, 0);
+        refused(new Approval(() -> now, () -> "invalid"), false, null, 0);
+        for (String state : new String[]{"new", "pending", "approved", "revoked", "rejected"}) {
+            reply = response(state);
+            JSONObject data = approval.check(false, null);
+            checkRequest(last, "/v1/access/status");
+            require(last.getReadTimeout()==8000 && last.getConnectTimeout()==5000, "short access timeouts");
+            require("{}".equals(last.sent.toString("UTF-8")), "empty status body");
+            require(data.length() == 3 && data.getString("status").equals(state)
+                && data.getString("code").equals(CODE) && !data.toString().contains(token),
+                "public status fields only");
+            require(approval.approved() == state.equals("approved"), "approval required");
+            if (!approval.approved()) blocked(approval);
+        }
+        require(loads == 1, "same credential used across polls");
+        reply = response("pending");
+        approval.check(true, "  홍길동　");
+        checkRequest(last, "/v1/access/request");
+        JSONObject body = new JSONObject(last.sent.toString("UTF-8"));
+        require(body.length()==2 && body.getString("name").equals("홍길동")
+            && body.getString("platform").equals("android"), "name trimmed and platform fixed");
+        String full = new String(new char[30]).replace('\0','김') + "😀";
+        approval.check(true, full);
+        require(full.equals(new JSONObject(last.sent.toString("UTF-8")).getString("name")), "32 UTF-16 units");
+        for (Object input : new Object[]{null, 1, "", "　 ", full+"김", "a\nb", "a\u007f", "a\u202e", "b\u2066", "a\ud800"})
+            refused(approval, true, input, 0);
+
+        String valid = response("approved");
+        reply = valid;
+        approval.check(false, null);
+        now += 59999;
+        require(approval.approved(), "lease still valid");
+        now++;
+        blocked(approval);
+        for (int code : new int[]{-1, 302, 401, 403, 429, 500, 504}) {
+            approval.check(false, null);
+            status = code;
+            refused(approval, false, null, 1);
+            status = 200;
+        }
+        for (String invalid : new String[]{"", "{}", "[]", valid+"x", valid.replace(CODE, "ab0123456789"),
+                valid.replace(CODE, "123"), valid.replace("approved", "APPROVED"), valid.replace("홍길동",""),
+                valid.replace("approved", "new"),
+                new JSONObject(valid).put("error","bad").toString(), new JSONObject(valid).put("name", 3).toString(),
+                valid+new String(new char[2049]).replace('\0',' ')}) {
+            reply = valid;
+            approval.check(false, null);
+            reply = invalid;
+            refused(approval, false, null, 1);
+        }
+        race(approval);
+        System.out.println("PASS " + checks + " Android approval checks");
+    }
+}

@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -24,7 +24,11 @@ sealed class Millnote : Form {
     readonly WebView2 view = new WebView2();
     readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength=24000000 };
     readonly PdfImport pdfImport = new PdfImport();
-    bool tracing, sending, rendering;
+    bool tracing, rendering;
+#if !TEST
+    bool sending;
+    DeviceAccess access;
+#endif
     string quotes { get {return Path.Combine(root,"quotes");} }
     const string Reference="C04615C8A4AB25041840A4BC997AD38C4EDE405B2C629FA06286AAB9800743D4";
     [STAThread] static void Main(){
@@ -64,6 +68,9 @@ sealed class Millnote : Form {
     async void Start(object o,EventArgs a){
         try{
             Directory.CreateDirectory(quotes);
+#if !TEST
+            access=DeviceAccess.Open(root);
+#endif
             #if TEST
             Action<string> trace=x=>File.AppendAllText(Path.Combine(root,"trace.txt"),x+"\n");
             trace("before env");
@@ -155,16 +162,39 @@ sealed class Millnote : Form {
         try{return CheckCad(Convert.FromBase64String(data));}
         catch(FormatException){throw new ApplicationException("DWG 데이터를 읽을 수 없습니다.");}
     }
+    void RequireApproval(){
+#if !TEST
+        access.RequireApproval();
+#endif
+    }
     async Task<object> DispatchRequest(string action,Dict args){
-        if(action=="status")return new {ready=Router.Ready,model=Router.Model};
+        if(action=="accessStatus" || action=="accessRequest"){
+#if TEST
+            return new {status="approved",code="012345ABCDEF",name="Millnote Smoke Test"};
+#else
+            return await access.Refresh(action=="accessRequest",Get(args,"name"));
+#endif
+        }
+        RequireApproval();
+        var result=await DispatchApproved(action,args);
+        // Do not return archive or drawing data if access changed while waiting.
+        RequireApproval();
+        return result;
+    }
+    async Task<object> DispatchApproved(string action,Dict args){
+        if(action=="status")return new {ready=true,model=Router.Model};
         if(action=="analyze"||action=="probe"){
+#if TEST
+            throw new ApplicationException("테스트 모드에서는 네트워크 분석을 사용할 수 없습니다.");
+#else
             if(sending)throw new ApplicationException("이미 분석 중입니다.");
             sending=true;
             try {
-                if(action=="probe")return await RouterProbe.Run();
-                return await Router.Analyze(Get(args,"image"));
+                if(action=="probe")return await RouterProbe.Run(access);
+                return await Router.Analyze(access,Get(args,"image"));
             }
             finally {sending=false;}
+#endif
         }
         if(action=="pdfImportOpen"||action=="pdfImportPage"||action=="pdfImportClose"){
             if(rendering)throw new ApplicationException("앞선 PDF 작업이 끝난 뒤 다시 시도하세요.");
@@ -211,6 +241,7 @@ sealed class Millnote : Form {
                     throw new ApplicationException("파일 이름에 .dwg 확장자를 사용하세요.");
             }
 #endif
+            RequireApproval();
             await Task.Run(()=>WriteAtomic(path,data));
             return true;
         }
@@ -276,6 +307,7 @@ sealed class Millnote : Form {
                 path=dialog.FileName; if(!string.Equals(Path.GetExtension(path),".pdf",StringComparison.OrdinalIgnoreCase))throw new ApplicationException("파일 이름에 .pdf 확장자를 사용하세요.");
             }
 #endif
+            RequireApproval();
             var settings=view.CoreWebView2.Environment.CreatePrintSettings();
             settings.ShouldPrintBackgrounds=true; settings.ShouldPrintHeaderAndFooter=false;
             settings.PageWidth=210/25.4; settings.PageHeight=297/25.4;
@@ -284,6 +316,7 @@ sealed class Millnote : Form {
             using(var ms=new MemoryStream()){
                 await pdf.CopyToAsync(ms);
                 if(ms.Length<800)throw new ApplicationException("PDF를 만들지 못했습니다.");
+                RequireApproval();
                 WriteAtomic(path,ms.ToArray());
             }
             return true;
@@ -314,6 +347,7 @@ sealed class Millnote : Form {
             data=await DispatchRequest(action,(Dict)envelope["args"]);
         }catch(Exception ex){
             if(ex is ApplicationException)error=ex.Message;
+            else if(action=="accessStatus"||action=="accessRequest")error="승인 서버 연결을 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
             else if(action=="analyze"||action=="probe")error="Millnote 분석 서버에 연결하지 못했습니다. 인터넷 연결과 응답 시간을 확인하세요.";
             else if(action=="ocr")error="문자 인식을 사용할 수 없습니다. Windows OCR 언어 팩을 확인하거나 사양을 입력하세요.";
             else error="작업을 마치지 못했습니다. 저장 위치와 파일 권한을 확인하세요.";

@@ -253,5 +253,3 @@ function prepareGroupPrint(t){
  }).join('')+groupProcessPrint(jobs,t.rows)
 }
 $('pdf').onclick=pdf;
-preset(1);
-state.starter=true;

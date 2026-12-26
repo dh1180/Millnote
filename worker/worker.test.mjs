@@ -1,16 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{allowedImage,MODEL,requestBody,sanitize} from './worker.mjs';
+import worker,{allowedImage,MODEL,requestBody,sanitize,providerDelay} from './worker.mjs';
 
 const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAwMCAO+/ZQAAAABJRU5ErkJggg==';
-const env={APP_ACCESS:'demo',OPENROUTER_API_KEY:'sk-or-dummy',LIMIT:{limit:async()=>({success:true})}};
+const env={ADMIN_HASH:'1'.repeat(64),DB:{prepare:()=>({bind:()=>({first:async()=>({status:'approved'})})})},GATE:{limit:async()=>({success:true})},OPENROUTER_API_KEY:'sk-or-dummy',LIMIT:{limit:async()=>({success:true})}};
 const answer=(content='{"material":"SUS304","length":120}',model=MODEL,finish_reason='stop')=>({
  model,choices:[{finish_reason,message:{content}}]
 });
 const req=(data={image},overrides={})=>{
  const body=JSON.stringify(data);
  return new Request('https://example.invalid/v1/drawing',{method:'POST',body,
-  headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(body.length),Authorization:'Bearer demo',...overrides}});
+  headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(body.length),Authorization:'Bearer '+'2'.repeat(64),...overrides}});
 };
 test('model, temperature and prices are pinned',()=>{
  const b=requestBody(image);
@@ -26,7 +26,7 @@ test('reject external URLs, invalid base64 and unsupported image types',()=>{
  for(const bad of [null,{},'https://example.com',image.replace('png','svg+xml'),image+'?',image.replace('P8/','P8='),'A'.repeat(18000001)])assert.ok(!allowedImage(bad));
 });
 test('unprovisioned or unauthenticated requests do not reach inference',async()=>{
- assert.equal((await worker.fetch(req(),{...env,APP_ACCESS:''})).status,503);
+ assert.equal((await worker.fetch(req(),{...env,ADMIN_HASH:''})).status,503);
  assert.equal((await worker.fetch(req({image},{Authorization:'Bearer bad'}),env)).status,401);
 });
 test('block malformed inputs, oversized payloads and prompt or model overrides',async()=>{
@@ -59,8 +59,8 @@ test('relay sends controlled request and only returns approved fields',async t=>
  assert.equal(upstream.mock.callCount(),1);
  assert.equal((await result.json()).model,MODEL);
 });
-test('429 stops after one request and hides provider detail',async t=>{
- const upstream=t.mock.method(globalThis,'fetch',async()=>Response.json({error:{message:'sensitive',metadata:{provider_name:'test'}}},{status:429}));
+test('provider cooldown beyond budget stops after one request and hides detail',async t=>{
+ const upstream=t.mock.method(globalThis,'fetch',async()=>Response.json({error:{message:'sensitive',metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'60'}}));
  const result=await worker.fetch(req(),env);
  assert.equal(result.status,429);
  assert.deepEqual(await result.json(),{error:'provider_limit'});
@@ -72,4 +72,43 @@ test('no redirects and no secrets in exception output',async t=>{
  upstream.mock.mockImplementation(async()=>{throw new TypeError('sensitive')});
  assert.deepEqual(await (await worker.fetch(req(),env)).json(),{error:'upstream_failed'});
  assert.equal(upstream.mock.callCount(),2);
+});
+test('Retry-After seconds and dates are honored without unbounded waits',()=>{
+ const now=Date.parse('2026-12-26T00:00:00Z');
+ assert.equal(providerDelay('10',now),10000);
+ assert.equal(providerDelay('Sat, 26 Dec 2026 00:00:07 GMT',now),7000);
+ assert.equal(providerDelay('99'),null);
+ assert.equal(providerDelay('invalid'),null);
+ assert.equal(providerDelay(null),4500);
+});
+test('transient provider saturation gets one retry with same model and same image',async t=>{
+ const calls=[];
+ const f=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  calls.push(opts.body);
+  return calls.length===1?Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}}):Response.json(answer());
+ });
+ const r=await worker.fetch(req(),env);
+ assert.equal(r.status,200);
+ assert.equal(calls[0],calls[1]);
+ assert.equal(f.mock.callCount(),2);
+});
+test('provider still busy stops after two attempts',async t=>{
+ const f=t.mock.method(globalThis,'fetch',async()=>Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}}));
+ const r=await worker.fetch(req(),env);
+ assert.equal(r.status,429);
+ assert.deepEqual(await r.json(),{error:'provider_limit'});
+ assert.equal(f.mock.callCount(),2);
+});
+test('no retry for daily, per-minute, unknown and embedded 429 limits',async t=>{
+ let count=0;
+ for(const [message,reason,status] of [['free-models-per-day','daily_limit',429],['per minute','minute_limit',429],['unknown','rate_limit',429],['daily','daily_limit',200]]){
+  const f=t.mock.method(globalThis,'fetch',async()=>{
+   count++;return Response.json({error:{code:429,message}},{status});
+  });
+  const r=await worker.fetch(req(),env);
+  assert.equal(r.status,429);
+  assert.equal((await r.json()).error,reason);
+  f.mock.restore();
+ }
+ assert.equal(count,4);
 });

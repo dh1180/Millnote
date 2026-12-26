@@ -13,8 +13,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** A drawing-only relay. The bridge cannot choose an endpoint, prompt, model or price. */
 final class Vision {
     static final String MODEL = "google/gemma-4-31b-it:free";
-    private static final String ENDPOINT =
-        "https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v1/drawing";
+    private static final String ENDPOINT = Approval.ORIGIN + "/v1/drawing";
     private static final String PNG = "data:image/png;base64,";
     private static final String JPEG = "data:image/jpeg;base64,";
     private static final int MAX_IMAGE = 18_000_000;
@@ -26,8 +25,8 @@ final class Vision {
     }
 
     static JSONObject analyze(String image, String access) throws IOException, Failure {
-        if (access == null || !access.matches("[0-9A-Fa-f]{64}"))
-            throw new Failure("AI 분석을 사용할 수 없는 설치본입니다. 최신 버전으로 업데이트하세요.");
+        if (access == null || !access.matches("[0-9a-f]{64}"))
+            throw new Failure(Approval.REQUIRED);
         byte[] body = requestBody(image);
         HttpsURLConnection conn = (HttpsURLConnection) new URL(ENDPOINT).openConnection();
         try {
@@ -95,7 +94,7 @@ final class Vision {
         String detail;
         switch (code) {
             case 401: case 403:
-                detail = "분석 서비스 인증에 실패했습니다. 앱 업데이트를 확인하세요."; break;
+                return new Failure(Approval.REQUIRED);
             case 402: case 429:
                 detail = "무료 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요."; break;
             case 400: case 413: case 415: case 422:

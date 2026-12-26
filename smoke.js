@@ -1,4 +1,5 @@
 (async()=>{
+ await accessReady;
  const results=[];
  const assert=(test,msg)=>{results.push((test?'PASS ':'FAIL ')+msg);if(!test)throw new Error(msg)};
  try{

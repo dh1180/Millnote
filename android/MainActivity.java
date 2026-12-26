@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -65,6 +66,10 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             try { task.run(); } finally { closePdfImport(); }
         }, "Millnote-worker"));
+    // Status polling continues independently while a drawing is being analyzed.
+    private final ExecutorService accessWorker = Executors.newSingleThreadExecutor();
+    private final Approval access = new Approval(SystemClock::elapsedRealtime,
+        () -> DeviceToken.load(getNoBackupFilesDir()));
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private String exportingQuote;
@@ -120,6 +125,7 @@ public final class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,
                     FileChooserParams params) {
+                if (!access.approved()) { callback.onReceiveValue(null); return true; }
                 if (picker != null) picker.onReceiveValue(null);
                 picker = callback;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -147,6 +153,7 @@ public final class MainActivity extends Activity {
             String quoteId=exportingQuote;
             int id=exportRequest;
             exportingQuote=null;
+            if (!access.approved()) { reply(id,null,Approval.REQUIRED); return; }
             if (code!=RESULT_OK) { reply(id,false,null); return; }
             Uri destination=data==null?null:data.getData();
             if (destination==null || !"content".equals(destination.getScheme()) ||
@@ -160,6 +167,7 @@ public final class MainActivity extends Activity {
         if (request!=PICK || picker==null) return;
         ValueCallback<Uri[]> cb=picker;
         picker=null;
+        if (!access.approved()) { cb.onReceiveValue(null); return; }
         ArrayList<Uri> candidates = new ArrayList<>();
         if (code==RESULT_OK && data!=null) {
             ClipData items=data.getClipData();
@@ -173,9 +181,13 @@ public final class MainActivity extends Activity {
         if (candidates.isEmpty()) { cb.onReceiveValue(null); return; }
         worker.execute(() -> {
             ArrayList<Uri> selected = new ArrayList<>();
-            for (Uri uri:candidates) if (isDrawing(uri)) selected.add(uri);
+            for (Uri uri:candidates) {
+                if (!access.approved()) break;
+                if (isDrawing(uri)) selected.add(uri);
+            }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                if (!access.approved()) { cb.onReceiveValue(null); return; }
                 if (selected.size()!=candidates.size())
                     Toast.makeText(this,"이미지, PDF, DWG 이외의 파일은 제외했습니다.",Toast.LENGTH_LONG).show();
                 cb.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));
@@ -211,6 +223,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if (picker!=null) picker.onReceiveValue(null);
+        access.invalidate();
+        accessWorker.shutdownNow();
         worker.shutdownNow();
         web.removeJavascriptInterface("MillnoteNative");
         ((FrameLayout)web.getParent()).removeView(web);
@@ -224,10 +238,32 @@ public final class MainActivity extends Activity {
 
     public final class Bridge {
         @JavascriptInterface public void postMessage(final String message) {
-            try { worker.execute(() -> handle(message)); }
-            catch (RejectedExecutionException ignored) { /* Activity already destroyed. */ }
+            try {
+                // Parse small control envelopes here. Large drawings stay on the worker.
+                if (message != null && message.length() <= 4096) {
+                    JSONObject envelope = new JSONObject(message);
+                    String action = envelope.getString("action");
+                    int id = envelope.getInt("id");
+                    if ("accessStatus".equals(action) || "accessRequest".equals(action)) {
+                        JSONObject args = envelope.optJSONObject("args");
+                        Object name = args == null ? null : args.opt("name");
+                        accessWorker.execute(() -> checkAccess(id, "accessRequest".equals(action), name));
+                        return;
+                    }
+                    if (!access.approved()) { reply(id,null,Approval.REQUIRED); return; }
+                }
+                boolean permitted = access.approved();
+                worker.execute(() -> handle(message, permitted));
+            } catch (RejectedExecutionException ignored) { /* Activity already destroyed. */ }
+            catch (org.json.JSONException ignored) { /* No valid request envelope. */ }
         }
-        private void handle(String message) {
+
+        private void checkAccess(int id, boolean submit, Object name) {
+            try { deliver(id, access.check(submit, name), null, true); }
+            catch (Approval.Failure denied) { deliver(id,null,denied.getMessage(),true); }
+        }
+
+        private void handle(String message, boolean permitted) {
             int number=0;
             String action="";
             try {
@@ -235,6 +271,7 @@ public final class MainActivity extends Activity {
                 number=request.getInt("id");
                 action=request.getString("action");
                 final int id=number;
+                if (!permitted || !access.approved()) { reply(id,null,Approval.REQUIRED); return; }
                 if ("pdf".equals(action)) {
                     runOnUiThread(()->print(id));
                     return;
@@ -246,8 +283,9 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 reply(id,dispatch(action,request.getJSONObject("args")),null);
-            } catch (Notice | Vision.Failure e) {reply(number,null,e.getMessage());}
-            catch (Exception e) {
+            } catch (Notice | Vision.Failure | Approval.Failure e) {
+                reply(number,null,e.getMessage());
+            } catch (Exception e) {
                 reply(number,null,"analyze".equals(action)||"probe".equals(action)
                     ?"AI 분석 서버에 연결하지 못했습니다. 인터넷 연결을 확인한 후 다시 시도하세요."
                     :"작업을 완료할 수 없습니다. 입력값과 기기의 저장 공간을 확인하세요.");
@@ -255,13 +293,23 @@ public final class MainActivity extends Activity {
         }
     }
     private void reply(int id,Object value,String error) {
+        deliver(id, value, error, false);
+    }
+
+    private void deliver(int id,Object value,String error,boolean control) {
         try {
             JSONObject json=new JSONObject().put("id",id).put("data",value==null?JSONObject.NULL:value)
                 .put("error",error==null?JSONObject.NULL:error);
+            boolean requiresApproval = !control || (value instanceof JSONObject
+                && "approved".equals(((JSONObject) value).optString("status")));
             String response=json.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029");
             runOnUiThread(()->{
                 if (isFinishing() || isDestroyed() || !PAGE.equals(web.getUrl())) return;
-                web.evaluateJavascript("window.millnoteReceive("+response+");",null);
+                if (requiresApproval && !access.approved()) {
+                    // Discard results completed after revocation or lease expiry.
+                    web.evaluateJavascript("window.millnoteReceive({id:"+id+
+                        ",data:null,error:'"+Approval.REQUIRED+"'});",null);
+                } else web.evaluateJavascript("window.millnoteReceive("+response+");",null);
             });
         } catch (Exception ignored) {}
     }
@@ -269,16 +317,23 @@ public final class MainActivity extends Activity {
     // Leave the printable DOM intact until Android releases the adapter.
     private void print(final int id) {
         if (isFinishing() || isDestroyed()) return;
+        if (!access.approved()) { reply(id,null,Approval.REQUIRED); return; }
         try {
             final PrintDocumentAdapter adapter=web.createPrintDocumentAdapter("Millnote");
             PrintDocumentAdapter callback=new PrintDocumentAdapter() {
                 @Override public void onStart() {adapter.onStart();}
                 @Override public void onLayout(PrintAttributes oldAttrs,PrintAttributes attrs,
                         CancellationSignal signal,LayoutResultCallback cb,Bundle extras) {
+                    if (!access.approved()) { cb.onLayoutFailed("기기 승인을 다시 확인하세요."); return; }
                     adapter.onLayout(oldAttrs,attrs,signal,cb,extras);
                 }
                 @Override public void onWrite(PageRange[] pages,ParcelFileDescriptor fd,
                         CancellationSignal signal,WriteResultCallback cb) {
+                    if (!access.approved()) {
+                        try { fd.close(); } catch (IOException ignored) {}
+                        cb.onWriteFailed("기기 승인을 다시 확인하세요.");
+                        return;
+                    }
                     adapter.onWrite(pages,fd,signal,cb);
                 }
                 @Override public void onFinish() {
@@ -294,16 +349,17 @@ public final class MainActivity extends Activity {
     }
 
     private Object dispatch(String action,JSONObject args) throws Exception {
+        if (!access.approved()) throw new Notice(Approval.REQUIRED);
         switch (action) {
             case "status": return new JSONObject().put("model",Vision.MODEL)
-                .put("ready",!RelayAccess.PASS.isEmpty()).put("remember",false);
+                .put("ready",true).put("remember",false);
             case "pdfImportOpen": return openPdfImport(args.optString("data"));
             case "pdfImportPage": return renderPdfPage(args.optInt("page",-1),args.optBoolean("preview",false));
             case "pdfImportClose": closePdfImport(); return true;
             case "cadAttach": return attachCad(args);
-            case "analyze": return Vision.analyze(args.getString("image"),RelayAccess.PASS);
+            case "analyze": return access.analyze(args.getString("image"));
             case "probe":
-                JSONObject answer=Vision.analyze(testImage(),RelayAccess.PASS);
+                JSONObject answer=access.analyze(testImage());
                 if (!"SUS304".equals(answer.optString("material")) ||
                     !dimension(answer,"length",120) || !dimension(answer,"width",12) || !dimension(answer,"height",8))
                     throw new Notice("서버에 연결됐지만 재질이나 치수가 테스트 도면과 다릅니다. 실제 판독값도 검토해 주세요.");
@@ -394,6 +450,7 @@ public final class MainActivity extends Activity {
 
     private void chooseCadDestination(int id,String quoteId) {
         if (isFinishing() || isDestroyed()) return;
+        if (!access.approved()) { reply(id,null,Approval.REQUIRED); return; }
         if (exportingQuote!=null) { reply(id,null,"진행 중인 DWG 내보내기를 먼저 마치세요."); return; }
         String stamp=new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date());
         Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -410,8 +467,10 @@ public final class MainActivity extends Activity {
 
     private void writeCadExport(int id,String quoteId,Uri destination) {
         try {
+            if (!access.approved()) throw new Notice(Approval.REQUIRED);
             // Recheck the record after returning from the system document picker.
             File source=savedCad(quoteId);
+            if (!access.approved()) throw new Notice(Approval.REQUIRED);
             try (OutputStream out=getContentResolver().openOutputStream(destination,"w")) {
                 if (out==null) throw new IOException();
                 Files.copy(source.toPath(),out);

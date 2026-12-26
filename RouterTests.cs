@@ -19,13 +19,13 @@ static class RouterTests {
         var js=new JavaScriptSerializer();
         const string image="data:image/png;base64,AA==";
         const string jpeg="data:image/jpeg;base64,/9j/";
-        const string example="test-release-access";
+        string example=new string('a',64);
         Assert(Router.Model=="google/gemma-4-31b-it:free","single pinned model");
         using(var request=Router.Request(image,example)) {
             Assert(request.Method==HttpMethod.Post && request.RequestUri.AbsoluteUri==
                 "https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v1/drawing","fixed HTTPS drawing endpoint");
             Assert(request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter==example,
-                "release access in header");
+                "device bearer in header");
             var body=request.Content.ReadAsStringAsync().Result;
             Assert(request.Content.Headers.ContentLength==body.Length,"explicit upload length");
             Assert(request.Content.Headers.ContentType.MediaType=="application/json","JSON content");

@@ -40,3 +40,8 @@
 **/app-access.txt
 **/keystore.password
 *.dpapi
+**/Millnote-Admin-Key-*.txt
+**/device.bin
+**/approval.bin
+**/.dev.vars*
+**/.wrangler/
