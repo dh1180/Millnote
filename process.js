@@ -10,6 +10,17 @@ const processColors={
 const processName=r=>({turn:'선반',mill:'밀링 / MCT',mixed:'선반 + 밀링'})[r.process.mode];
 const priceSpan=p=>p.low===p.high?won(p.amount):num(p.low)+' ~ '+won(p.high);
 const pendingNote=n=>n?'단가 미입력 공정 '+num(n)+'건은 금액에서 제외했습니다. ':'';
+// Keep URLs and free-form explanations in the editor. Only the host name
+// and the original estimate context belong on the quote.
+function estimateInfo(p){
+ const {source,date,qty,searched}=p.estimate;
+ const domain=source?new URL(source).hostname:(searched?'출처 미확인':'웹 검색 없음');
+ const basis=qty===null?'수량 미지정':num(qty)+'개 기준';
+ return 'AI 추정 · '+date+' · '+basis+' · '+domain+(p.specChanged?' · 사양 변경, 단가 재확인 필요':p.recheck?' · 수량 변경, 단가 재확인 필요':'');
+}
+function estimateLabel(p){
+ return p.estimate?`<small class="estimateInfo${p.recheck?' recheck':''}">${esc(estimateInfo(p))}</small>`:'';
+}
 function updateProcessOptions(s){
  const mixed=s.route==='mixed';
  $('shareLabel').hidden=!mixed;
@@ -30,7 +41,7 @@ function processRow(p,range,opened){
  return `<div class="processRow" data-cost="${p.id}">
   <div class="priceLine"><strong><i style="background:${color}"></i>${esc(p.label)}</strong><b>${p.pending?'단가 미입력':won(p.amount)}</b></div>
   <div class="processFacts"><small>${esc(p.detail)}</small>${range&&p.high!==p.low?`<small class="interval">${priceSpan(p)}</small>`:''}${edit}</div>
-  ${basis}</div>`;
+  ${estimateLabel(p)}${basis}</div>`;
 }
 function showProcesses(s,r){
  const {rows,mode,share}=r.process;
@@ -56,25 +67,27 @@ function showProcesses(s,r){
 function processSummary(results){
  const grouped=new Map();
  let pending=0;
- for(const r of results)for(const p of r.process.rows){
+ for(const [i,r] of results.entries())for(const p of r.process.rows){
   const custom=p.id==='custom';
   const key=custom?'custom:'+p.label.replaceAll(' ','').toLowerCase():p.id;
-  if(!grouped.has(key))grouped.set(key,{label:(custom?'추가 · ':'')+p.label,amount:0,priced:0,pending:0});
+  if(!grouped.has(key))grouped.set(key,{label:(custom?'추가 · ':'')+p.label,amount:0,priced:0,pending:0,estimates:[]});
   const g=grouped.get(key);
+  if(p.estimate)g.estimates.push('품목 '+(i+1)+' · '+p.detail+' · '+won(p.amount)+' · '+estimateInfo(p));
   if(p.pending){g.pending++;pending++}
   else{g.amount+=p.amount;g.priced++}
  }
  return '<div class="processSummary"><h3>공정별 합계 · VAT 별도</h3>'+
-  Array.from(grouped.values(),g=>row(esc(g.label)+(g.priced&&g.pending?' · 미입력 '+g.pending+'건 제외':''),g.priced?won(g.amount):'단가 미입력')).join('')+
+  Array.from(grouped.values(),g=>row(esc(g.label)+(g.priced&&g.pending?' · 미입력 '+g.pending+'건 제외':''),g.priced?won(g.amount):'단가 미입력')+
+   g.estimates.map(info=>'<small class="estimateInfo">'+esc(info)+'</small>').join('')).join('')+
   (pending?'<p>'+pendingNote(pending)+'</p>':'')+'</div>';
 }
 function processPrint(s,r){
  const range=s.processRange;
- const tr=(name,detail,price,bounds,parts=[])=>{
+ const tr=(name,detail,price,bounds,parts=[],item)=>{
   const ops=parts.length>1?'<small>'+parts.map(op=>esc(op.label)+' '+won(op.amount)).join(' · ')+'</small>':'';
-  return `<tr><td>${esc(name)}</td><td>${esc(detail)}${ops}</td><td>${price===null?'단가 미입력':won(price)}</td>${range?`<td>${bounds?priceSpan(bounds):'—'}</td>`:''}</tr>`;
+  return `<tr><td>${esc(name)}</td><td>${esc(detail)}${ops}${item?estimateLabel(item):''}</td><td>${price===null?'단가 미입력':won(price)}</td>${range?`<td>${bounds?priceSpan(bounds):'—'}</td>`:''}</tr>`;
  };
- const data=r.process.rows.map(p=>tr(p.label,p.detail,p.pending?null:p.amount,p.high===p.low?null:p,p.parts)).join('');
+ const data=r.process.rows.map(p=>tr(p.label,p.detail,p.pending?null:p.amount,p.high===p.low?null:p,p.parts,p)).join('');
  const custom=r.process.rows.some(p=>p.id==='custom');
  return `<table class="processTable${custom?' withCustom':''}"><thead><tr><th>항목</th><th>세부 내용</th><th>기준 금액</th>${range?'<th>예상 범위 (±20%)</th>':''}</tr></thead>
   <tbody>${data}</tbody><tfoot>

@@ -60,6 +60,47 @@ static class AccessTests {
     }
     static Dict Read(DeviceAccess a) { return a.Refresh(false,null).GetAwaiter().GetResult(); }
 
+    static void TestResearch(DeviceAccess access,HttpClient ai,Mock calls) {
+        const string message="열처리 금액 조사";
+        var research=new Dict { {"material","S45C"},{"qty",3},{"length",39},{"width",140},{"height",140},
+            {"barDiameter",null},{"tolerance",0.01m},{"ra",1.6} };
+        Func<Dict,Dict> send=data=>Router.Send(ai,access,message,true,data).GetAwaiter().GetResult();
+        int before=calls.Count;
+        Reject(()=>send(research),"research requires approval",true);
+        Read(access);
+        Reject(()=>Router.ResearchPrice(access,message,null),"null research rejected");
+        Reject(()=>send(new Dict()),"all research fields required");
+        Reject(()=>send(new Dict(research){{"image",Image}}),"no extra fields");
+        var invalid=new Dict(research);
+        invalid["qty"]="3";
+        Reject(()=>send(invalid),"research quantity must be numeric");
+        Assert(calls.Count==before,"invalid research inputs not billed");
+        string good=Json.Serialize(new {action="estimate",name="열처리",price=3000,basis="unit",
+            reply="단가 예시",source="https://example.org/price",searched=true});
+        calls.Reply=()=>Task.FromResult(Response(good));
+        var response=send(research);
+        var fields=(Dict)calls.Body["research"];
+        Assert(calls.Route=="/v3/process" && calls.Body.Count==2 && fields.Count==8 && fields["barDiameter"]==null
+            && (string)calls.Body["message"]==message,"research request limited to 8 fields and message");
+        Assert(response.Count==7 && (bool)response["searched"] && (int)response["price"]==3000,"estimate accepted");
+        Reject(()=>Router.Send(ai,access,message,true).GetAwaiter().GetResult(),"chat rejects estimates");
+        calls.Reply=()=>Task.FromResult(Response(good.Replace("https://example.org/price","").Replace("true","false")));
+        Assert(!(bool)send(research)["searched"],"unsearched estimate accepted");
+        var clarification=Json.Serialize(new {action="clarify",name="",price=(object)null,basis=(object)null,reply="재질 확인"});
+        calls.Reply=()=>Task.FromResult(Response(clarification));
+        Assert((string)send(research)["action"]=="clarify","research allows clarification");
+        foreach(string bad in new[]{Json.Serialize(new {action="add",name="열처리",price=3000,basis="unit",reply="확인"}),
+            good.Replace("3000","0"),good.Replace("unit","lot"),good.Replace("단가 예시","abc"),
+            good.Replace("https:","http:"),good.Replace("true","\"true\"")}) {
+            before=calls.Count;
+            calls.Reply=()=>Task.FromResult(Response(bad));
+            Reject(()=>send(research),"invalid estimate refused");
+            Assert(calls.Count==before+1,"no research replay");
+        }
+        calls.Reply=()=>{access.Invalidate();return Task.FromResult(Response(good));};
+        Reject(()=>send(research),"drop estimate after revocation",true);
+    }
+
     static void TestProcessChat(DeviceAccess access, HttpClient ai, Mock calls) {
         const string message="열처리 \"개당\" 3천 원 추가해줘";
         Func<string,Dict> send=text=>Router.Send(ai,access,text,true).GetAwaiter().GetResult();
@@ -259,6 +300,7 @@ static class AccessTests {
             Assert((string)done["_usedModel"]==Router.Model && calls.Count==beforeFailure+3,
                 "approval polling supports a 115 second analysis without replay");
             TestProcessChat(access,drawing,calls);
+            TestResearch(access,drawing,calls);
         }
     }
 }

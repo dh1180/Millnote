@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {parse,find}=require('./chat-commands.js');
+const {parse,find,researchMode}=require('./chat-commands.js');
 test('offline additions support Korean units and distinguish one-time charges',()=>{
  for(const [line,name,price,basis] of [
   ['열처리 개당 3천 원 추가해 줘','열처리',3000,'unit'],
@@ -26,4 +26,16 @@ test('offline updates and follow-up messages',()=>{
 test('ambiguous and malformed instructions do not cause local changes',()=>{
  for(const msg of ['열처리 없이 개당 3천원 추가','열처리랑도금 개당 3천원 추가','열처리 3천원씩 추가','열처리 3000 추가','열처리 2만 5백원 추가'])assert.equal(parse(msg),null,msg);
  for(const msg of ['열처리 추가해줘?','열처리 추가하지마','열처리 말고 도금 추가','열처리랑 도금 추가해줘','도금 개당 -100원 추가','도금 개당 1,00원','도금 1000000001원','열처리 추가해줘 그리고 도금 추가','<script> 추가','가격 얼마야','', 'a'.repeat(401)])assert.equal(parse(msg),null,msg);
+});
+test('paid lookup is distinct from explicit prices and offline edits',()=>{
+ for(const message of ['너가 원통연마 단가 알아내서 입력해줘','외경 연삭 단가 조사해서 추가해 줘','아노다이징 전체 비용 추정해서 반영해 줘','열처리 단가 임의로 정해줘']){
+  assert.equal(researchMode(message),'apply',message);
+  assert.equal(parse(message),null);
+ }
+ for(const message of ['원통연마 얼마야?', '도금 가격 조회만 해줘','열처리 시세 알려줘','도금 단가 입력해줄래?']){
+  assert.equal(researchMode(message),'preview',message);
+ }
+ for(const message of ['열처리 추가','열처리 개당 12000원 입력','도금 가격 3천원으로 설정','도금 단가 알아보지 마','도금 가격 검색하지 마','도금 단가 5000 설정']){
+  assert.equal(researchMode(message),'',message);
+ }
 });

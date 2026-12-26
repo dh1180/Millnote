@@ -1,4 +1,5 @@
 import {access,approved,configured} from './access.mjs';
+import {validSpec,selectOperation,researchBody,researchResult} from './research.mjs';
 // Clients cannot configure the provider, model, system prompts or price caps.
 export const MODEL = 'google/gemini-helium';
 const EFFORT='medium';
@@ -172,15 +173,14 @@ function statedPrice(text){
 function clarify(reply){
   return {action:'clarify',name:'',price:null,basis:null,reply};
 }
-// This endpoint has no vendor price source. Resolve lookup requests before
-// paying for inference, without creating a quote line or guessing a price.
+// An old client cannot display provenance or consent to web search.
 function priceInquiry(message){
   const text=message.normalize('NFKC').replace(/\s+/g,'');
-  if(!/단가|가격|비용|시세|얼마|견적금액/.test(text))return null;
-  if(!/알아|찾아|검색|조사|조회|추정|예측|추천|얼마|알려|적당히|적정|직접정|산출/.test(text))return null;
+  if(!/단가|가격|비용|시세|얼마|견적|공임|가공비|적정가|원가|금액/.test(text))return null;
+  if(!/알아|찾아|찾고|검색|조사|조회|추정|예측|추천|얼마|알려|적당|적정|직접|산출|임의|책정|시장가|시세|계산|정해|설정|입력|반영|잡아|매겨|넣어|구해|[?？]/.test(text))return null;
   if(statedPrice(message.normalize('NFKC'))!==null)return null;
   const example=text.includes('원통연마')?'원통연마':'열처리';
-  return clarify('업체 단가를 자동 조회하거나 추정할 수 없어 견적은 그대로예요. ‘보내기 · 무료’로 “'+example+' 추가해 줘”처럼 공정만 먼저 등록할 수 있어요. 단가를 확인한 뒤 추가 내역에서 개당 또는 품목당 1회 금액을 입력해 주세요.');
+  return clarify('단가 자동 조회는 1.12 이상에서 ‘AI로 보내기’를 사용해 주세요. ‘보내기 · 무료’로 “'+example+' 추가해 줘”처럼 공정만 먼저 등록할 수 있어요.');
 }
 function processResult(data,message){
   const obj=completion(data,helium);
@@ -294,10 +294,18 @@ const service = {
     try {
       if(!(await env.LIMIT.limit({key:'millnote-v1'})).success)return error(429);
       const body=await request.json().catch(()=>null);
-      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1)return error(400);
+      if(!body||typeof body!=='object'||Array.isArray(body))return error(400);
+      const research=chat&&Object.hasOwn(body,'research');
+      if(Object.keys(body).length!==(research?2:1))return error(400);
       const message=typeof body.message==='string'?body.message.trim():'';
       if(chat?!validMessage(message):!allowedImage(body.image))return error(400);
-      if(chat){
+      let operation;
+      if(research){
+        if(!validSpec(body.research))return error(400);
+        if(!priceInquiry(message))return json(clarify('단가를 조사할 공정 한 가지를 적어 주세요. 예) 원통연마 단가 알아내서 입력해 줘'));
+        operation=selectOperation(message);
+        if(!operation)return json(clarify('조사할 공정과 비용 기준을 한 가지씩 확인해 주세요. 예) 원통연마 개당 얼마야?'));
+      }else if(chat){
         const guidance=priceInquiry(message);
         if(guidance)return json(guidance);
       }
@@ -310,7 +318,8 @@ const service = {
       phase='headers';
       const headers=new Headers({Authorization:'Bearer '+token,'Content-Type':'application/json','X-Title':'Millnote'});
       phase='payload';
-      const payload=JSON.stringify(chat?processBody(message):requestBody(body.image,profile));
+      const payload=JSON.stringify(research?researchBody(helium,operation,body.research):
+        chat?processBody(message):requestBody(body.image,profile));
       phase='upstream';
       const upstream=await requestInference({
         method:'POST',redirect:'manual',signal:controller.signal,
@@ -329,6 +338,7 @@ const service = {
       }
       if(data?.choices?.[0]?.finish_reason==='error')return diagnose(error(503,'provider_error'));
       phase='validate';
+      if(research)return json(researchResult(data,completion(data,helium),operation));
       return json(chat?processResult(data,message):sanitize(data,profile));
     }catch(e){
       // Return fixed codes only. Never log credentials, images, or provider output.

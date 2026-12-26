@@ -23,7 +23,7 @@
   </form>
   <p id="gateError" role="alert" hidden></p>
   <button id="gateRefresh" type="button" class="primary" hidden>승인 상태 확인</button>
-  <div class="gateFoot"><span>사용하려면 인터넷 연결이 필요합니다.</span><span>v1.11</span></div>
+  <div class="gateFoot"><span>사용하려면 인터넷 연결이 필요합니다.</span><span>v1.12</span></div>
  </section>
 </div>
 <header><nav class="wrap"><div class="brand"><svg viewBox="0 0 36 36" width="34" height="34"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
@@ -82,7 +82,7 @@
 <div id="stripe"></div><div id="breakdown"></div></section>
 <section class="tiers"><div class="line"><h2>수량별 단가 비교</h2><label class="check" title="시장 가격 범위가 아닌 계산 단가의 단순 변동 가정입니다."><input type="checkbox" id="range">±20% 가정</label></div><table><thead><tr><th>수량</th><th id="unitHead">단가 (VAT 별도)</th><th>공급가액</th></tr></thead><tbody id="tierRows"></tbody></table></section>
 </div></div>
-<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.11</span></footer></main>
+<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.12</span></footer></main>
 <div id="drag" hidden>도면을 놓아 추가하세요</div><div id="toast" role="status" hidden></div>
 <dialog id="modal"><div class="line"><h2 id="modalTitle"></h2><button id="close" data-ic="x" title="닫기"></button></div><div id="modalContent"></div><div id="modalActions" class="actions"></div></dialog>
 <template id="chatTemplate">
@@ -92,7 +92,7 @@
  <form id="chatForm">
   <textarea id="chatInput" aria-label="공정 요청" placeholder="예) 열처리 개당 3천 원 추가해 줘" maxlength="400" rows="2"></textarea>
   <div class="chatSend"><button id="chatSend" class="primary" type="submit">보내기 · 무료</button><button id="chatAI" type="button">AI로 보내기</button></div>
-  <small>무료 명령은 기기에서 처리해요. AI는 입력한 문장만 OpenRouter와 Google에 전송하고 관리자 크레딧을 사용해요.</small>
+  <small id="chatHint">무료 명령은 기기에서 처리해요. AI로 보내면 관리자 크레딧이 사용돼요. 단가 조사는 웹 검색과 현재 사양을 사용해요.</small>
  </form>
 </template>
 <div id="print"></div>

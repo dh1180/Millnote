@@ -27,6 +27,13 @@
  .chatSend button{flex:1}
  #chatAI{background:#eef3ff;color:#214fb2;border:1px solid #c4d6fc}
  #modal #chatForm small{display:block;line-height:1.45;color:#576a85;font-size:12px}
+ #modal #chatForm .researchHint{color:#214d8c;white-space:pre-line}
+ #modal .chatEvidence{grid-column:1/-1;font-size:12px;color:#314b70;background:#eef5ff;padding:10px;border-radius:8px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+ #modal .chatBubble.assistant{user-select:text}
+ #modal .estimateCard{width:100%;max-width:100%;line-height:1.55}
+ #modal .estimateCard strong{font-size:13px;color:#2055b1}
+ #modal .estimateCard div{margin:3px 0 7px;font-size:16px;font-weight:700;color:#173c73;letter-spacing:-.04em}
+ #modal .estimateCard small{display:block;color:#53647c;font-size:13px;line-height:1.6;border-block:1px solid #e2eaf4;padding:8px 0;margin-bottom:8px}
  .chatEditor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;background:white;width:100%;border:1px solid #dee6f2;border-radius:12px;padding:12px}
  #modal .chatEditor label{margin:0;min-width:0}
  #modal .chatEditor label:first-child,#chatError{grid-column:span 2}

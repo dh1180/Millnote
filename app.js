@@ -224,6 +224,7 @@ function calculate(){
  }
  showQuotePreview(s);
  const pending=s.customProcesses.filter(p=>p.price===null).length;
+ if(current?.r.estimatedProcesses)$('unit').textContent+=current.r.recheckProcesses?' · AI 단가 재확인':' · AI 추정 포함';
  if(pending)$('unit').textContent+=' · 단가 미입력 '+pending+'건 제외';
  $('chatOpen').disabled=busy;
  $('chatSummary').textContent=s.customProcesses.length?'추가 공정 '+s.customProcesses.length+'건'+(pending?' · 단가 확인 '+pending+'건':''):'공정 추가 및 단가 수정';
@@ -417,7 +418,7 @@ function preparePrint(){
  <h2 style="white-space:normal;overflow-wrap:anywhere">${esc(state.name)}</h2>
  <p>${processName(r)}　 /　${esc(summary(s))}　 /　${q}개</p>
  <p>일반 홀 ${s.holes} · 장공 ${s.slots} · 포켓 ${s.pockets} · 탭 ${s.taps} · 셋업 ${s.faces}면 · ±${s.tolerance} mm · Ra ${s.ra} µm　${extras}</p>
- <div class="box">예상 합계　 ${won(r.total)}　　 <small>${pendingNote(r.pendingProcesses)}${s.vat?'VAT 포함':'VAT 별도'}　/　개당 ${won(r.unit)} (공급가)</small></div>
+ <div class="box">예상 합계　 ${won(r.total)}　　 <small>${r.estimatedProcesses?'AI 추정 포함 · ':''}${pendingNote(r.pendingProcesses)}${s.vat?'VAT 포함':'VAT 별도'}　/　개당 ${won(r.unit)} (공급가)</small></div>
  <h2>공정별 예상 견적　<small>${num(q)}개 · VAT 별도</small></h2>
  <p>시간당 ${won(s.hourly)} · ${r.diameter?'환봉 Ø'+r.diameter+' mm':'각재'} · ${s.materialCost!==''?'소재비 직접 입력':'소재 '+won(r.rate)+'/kg'} · ${s.setupCost!==''?'셋업비 직접 입력':s.floorSetup?'최초 셋업 최소 2만 원':'셋업 시간 기준'}</p>
  ${processPrint(s,r)}

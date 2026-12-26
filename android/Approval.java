@@ -58,17 +58,22 @@ final class Approval {
     }
 
     JSONObject analyze(String image) throws Failure, Vision.Failure, IOException {
-        return requestAI(image, false);
+        return requestAI(image, false, null);
     }
 
     JSONObject processChat(String message) throws Failure, Vision.Failure, IOException {
-        return requestAI(message, true);
+        return requestAI(message, true, null);
     }
 
-    private JSONObject requestAI(String input, boolean chat) throws Failure, Vision.Failure, IOException {
+    JSONObject researchPrice(String message, JSONObject research) throws Failure, Vision.Failure, IOException {
+        if (research == null) throw new Failure(Vision.BAD_RESEARCH);
+        return requestAI(message, true, research);
+    }
+
+    private JSONObject requestAI(String input, boolean chat, JSONObject research) throws Failure, Vision.Failure, IOException {
         if (!approved() || bearer == null) throw new Failure(REQUIRED);
         try {
-            JSONObject result = chat ? Vision.processChat(input, bearer) : Vision.analyze(input, bearer);
+            JSONObject result = chat ? Vision.processChat(input, bearer, research) : Vision.analyze(input, bearer);
             if (!approved()) throw new Failure(REQUIRED);
             return result;
         } catch (Vision.Failure error) {
