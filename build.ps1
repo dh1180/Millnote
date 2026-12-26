@@ -6,7 +6,7 @@ $html=Read-Source "index.html"
 foreach($n in "drawing.png","block.png"){
     $html=$html.Replace("@@$n@@",[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $n))))
 }
-foreach($src in 'styles.css','batch.css','mobile.css','batch.js','pricing.js','extract.js','app.js','diagram.svg'){
+foreach($src in 'styles.css','batch.css','mobile.css','batch.js','import.js','dwg.js','import.css','pricing.js','extract.js','app.js','diagram.svg'){
     $html=$html.Replace("@@$src@@",(Read-Source $src))
 }
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'bundle.html'),$html,[Text.Encoding]::UTF8)
@@ -28,7 +28,7 @@ $rt=Get-ChildItem "$env:SystemRoot\Microsoft.NET\assembly\GAC_MSIL\System.Runtim
 $refs=@('/r:System.dll','/r:System.Core.dll','/r:System.Security.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Runtime.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll',"/r:$($rt.FullName)","/r:$($meta.FullName)","/r:$out\Microsoft.Web.WebView2.Core.dll","/r:$out\Microsoft.Web.WebView2.WinForms.dll")
 if($Test){$refs+=@('/define:TEST','/resource:smoke.js,test.js')}
 if(Test-Path 'mark.ico'){$refs+='/win32icon:mark.ico'}
-& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$out\Millnote.exe" /resource:bundle.html,app.html @refs Millnote.cs Router.cs RouterProbe.cs Ocr.cs
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$out\Millnote.exe" /resource:bundle.html,app.html @refs Millnote.cs Router.cs RouterProbe.cs Ocr.cs PdfImport.cs
 if($LASTEXITCODE -ne 0){throw 'Build error'}
 if($Test){
     [void](New-Item -ItemType Directory -Force "$out\test-data")
@@ -36,10 +36,10 @@ if($Test){
     Copy-Item ocrtest\test0.png "$out\test-data\demo.png"
     if(Test-Path "$out\test-data\result.txt"){Remove-Item -LiteralPath "$out\test-data\result.txt"}
     $r=Start-Process -FilePath "$out\Millnote.exe" -WindowStyle Hidden -PassThru
-    if(-not $r.WaitForExit(90000)){throw 'Timeout'}
+    if(-not $r.WaitForExit(150000)){throw 'Timeout'}
     $result=Get-Content "$out\test-data\result.txt" -Encoding UTF8
     $result
-    if($result.Count -lt 34 -or ($result | Where-Object {$_ -notmatch "^PASS " -and $_.Trim()})){throw 'Integration tests failed'}
+    if($result.Count -lt 52 -or ($result | Where-Object {$_ -notmatch "^PASS " -and $_.Trim()})){throw 'Integration tests failed'}
 }
 
 

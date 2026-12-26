@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -25,7 +25,8 @@ sealed class Millnote : Form {
     readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength=24000000 };
     string key="", model=Router.Model;
     bool saved;
-    bool tracing, sending;
+    readonly PdfImport pdfImport = new PdfImport();
+    bool tracing, sending, rendering;
     string keyPath { get {return Path.Combine(root,"token.bin");} }
     string modelPath { get {return Path.Combine(root,"model-choice.txt");} }
     string quotes { get {return Path.Combine(root,"quotes");} }
@@ -61,6 +62,7 @@ sealed class Millnote : Form {
 #endif
         view.Dock=DockStyle.Fill;
         Controls.Add(view);
+        FormClosed+=(sender,ev)=>{if(!rendering)pdfImport.Close();};
         Shown+=Start;
     }
     async void Start(object o,EventArgs a){
@@ -142,6 +144,30 @@ sealed class Millnote : Form {
             else File.Move(tmp,path);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
+    const int CadLimit=16*1024*1024;
+    string CadPath(string id){
+        if(!Regex.IsMatch(id,@"\A[a-f0-9]{32}\z")||!File.Exists(Path.Combine(quotes,id+".json")))
+            throw new ApplicationException("보관함에서 해당 견적을 찾을 수 없습니다.");
+        return Path.Combine(quotes,id+".cad");
+    }
+    static byte[] CheckCad(byte[] data){
+        if(data.Length>CadLimit)throw new ApplicationException("DWG는 16 MB까지 보관할 수 있습니다.");
+        if(data.Length<6||!Regex.IsMatch(Encoding.ASCII.GetString(data,0,6),@"\AAC10[0-9]{2}\z"))
+            throw new ApplicationException("DWG 원본 형식을 확인하세요.");
+        return data;
+    }
+    byte[] ReadCad(string id){
+        string path=CadPath(id);
+        var file=new FileInfo(path);
+        if(!file.Exists)throw new ApplicationException("해당 견적의 DWG 원본을 찾을 수 없습니다.");
+        if(file.Length>CadLimit)throw new ApplicationException("DWG는 16 MB까지 보관할 수 있습니다.");
+        return CheckCad(File.ReadAllBytes(path));
+    }
+    static byte[] DecodeCad(string data){
+        if(data.Length>((CadLimit+2)/3)*4)throw new ApplicationException("DWG는 16 MB까지 보관할 수 있습니다.");
+        try{return CheckCad(Convert.FromBase64String(data));}
+        catch(FormatException){throw new ApplicationException("DWG 데이터를 읽을 수 없습니다.");}
+    }
     object Status(){return new {ready=key.Length>0,remember=saved,model=model};}
     async Task<object> DispatchRequest(string action,Dict args){
         if(action=="status")return Status();
@@ -169,6 +195,54 @@ sealed class Millnote : Form {
                 return await Router.Analyze(key,model,Get(args,"image"));
             }
             finally {sending=false;}
+        }
+        if(action=="pdfImportOpen"||action=="pdfImportPage"||action=="pdfImportClose"){
+            if(rendering)throw new ApplicationException("앞선 PDF 작업이 끝난 뒤 다시 시도하세요.");
+            rendering=true;
+            try{
+                if(action=="pdfImportClose"){pdfImport.Close();return true;}
+                if(action=="pdfImportOpen"){
+                    string data=Get(args,"data");
+                    int count=await Task.Run(()=>pdfImport.Open(data));
+                    return new {pages=count};
+                }
+                if(!args.ContainsKey("page")||!(args["page"] is int))
+                    throw new ApplicationException("PDF 페이지 번호를 확인하세요.");
+                int index=(int)args["page"];
+                bool preview=args.ContainsKey("preview")&&true.Equals(args["preview"]);
+                string image=await Task.Run(()=>pdfImport.Render(index,preview));
+                return new {image=image};
+            }finally{
+                rendering=false;
+                if(IsDisposed||Disposing)pdfImport.Close();
+            }
+        }
+        if(action=="cadAttach"){
+            string id=Get(args,"id"), data=Get(args,"data"), from=Get(args,"fromId");
+            if((data.Length==0)==(from.Length==0))
+                throw new ApplicationException("보관할 DWG 원본을 하나 선택하세요.");
+            string path=CadPath(id);
+            if(File.Exists(path))throw new ApplicationException("이미 DWG 원본이 보관된 견적입니다.");
+            await Task.Run(()=>WriteAtomic(path,from.Length==0?DecodeCad(data):ReadCad(from)));
+            return true;
+        }
+        if(action=="cadExport"){
+            string id=Get(args,"id");
+            byte[] data=await Task.Run(()=>ReadCad(id));
+            string path;
+#if TEST
+            path=Path.Combine(root,"export.dwg");
+#else
+            using(var dialog=new SaveFileDialog {Filter="DWG 도면|*.dwg",DefaultExt="dwg",AddExtension=true,
+                    OverwritePrompt=true,FileName="Millnote_"+DateTime.Now.ToString("yyyyMMdd_HHmm")+".dwg"}){
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return false;
+                path=dialog.FileName;
+                if(!string.Equals(Path.GetExtension(path),".dwg",StringComparison.OrdinalIgnoreCase))
+                    throw new ApplicationException("파일 이름에 .dwg 확장자를 사용하세요.");
+            }
+#endif
+            await Task.Run(()=>WriteAtomic(path,data));
+            return true;
         }
         if(action=="ocr"){
             if(tracing)throw new ApplicationException("앞선 문자 인식이 끝나면 다시 시도하세요.");
@@ -216,7 +290,7 @@ sealed class Millnote : Form {
             if(!Regex.IsMatch(id,@"\A[a-f0-9]{32}\z")) throw new ApplicationException("파일 정보가 올바르지 않습니다.");
             string path=Path.Combine(quotes,id+".json");
             string img=Path.Combine(quotes,id+".img");
-            if(action=="delete"){File.Delete(img);File.Delete(path);return true;}
+            if(action=="delete"){File.Delete(Path.Combine(quotes,id+".cad"));File.Delete(img);File.Delete(path);return true;}
             var item=js.Deserialize<Dict>(File.ReadAllText(path));
             if(File.Exists(img))item["image"]=File.ReadAllText(img);
             return item;
@@ -245,6 +319,7 @@ sealed class Millnote : Form {
             return true;
         }
 #if TEST
+        if(action=="pdfFixture")return Convert.ToBase64String(File.ReadAllBytes(Path.Combine(root,Get(args,"test")=="multi"?"multi.pdf":"quote.pdf")));
         if(action=="testimage")return "data:image/png;base64,"+Convert.ToBase64String(File.ReadAllBytes(Path.Combine(root,Get(args,"name")=="demo"?"demo.png":"ref.png")));
         if(action=="capture"){
             if(Get(args,"name")=="small")ClientSize=new Size(1190,692);

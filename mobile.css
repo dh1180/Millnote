@@ -98,7 +98,7 @@
   footer span:last-child { white-space: nowrap; }
   #toast { bottom: 18px; max-width: calc(100% - 28px); padding: 12px 17px; }
   #modal {
-    max-width: calc(100vw - 24px);
+    max-width: calc(100% - 24px);
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);
     overscroll-behavior: contain;

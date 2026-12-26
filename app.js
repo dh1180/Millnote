@@ -124,14 +124,14 @@ function stage(reset=true){
  $('image').hidden=show||!state.image;$('diagram').hidden=!show;
  if(state.image)$('image').src=state.image;else $('image').removeAttribute('src');
  $('original').hidden=state.sample!==1;$('original').textContent=show?'예제 도면':'개략도 보기';
- $('empty').hidden=!!state.image;$('zoom').hidden=!state.image;$('vision').disabled=!state.image||busy;
+ showCad();$('empty').hidden=!!state.image||!!state.cad;$('zoom').hidden=!state.image;$('vision').disabled=!state.image||busy;
  $('name').textContent=state.name;$('filename').textContent=state.filename||'';
  $('samples').innerHTML=(state.sample?'예제 '+state.sample:'예제 보기')+ic('down');
  $('status').textContent=state.status;$('evidence').hidden=!state.image;
  if(reset)fit();calculate()
 }
 function preset(index,original=false){
- const p=presets[index];load({...p,sample:index,image:examples[index],diagram:index===1&&!original,status:original?'내장 예제 파일과 일치해 저장된 예시 사양을 적용했습니다.':'예제입니다. ‘도면 추가’에서 여러 장을 한 번에 선택할 수 있습니다.'})
+ const p=presets[index];load({...p,sample:index,image:examples[index],diagram:index===1&&!original,status:original?'내장 예제 파일과 일치해 저장된 예시 사양을 적용했습니다.':'‘도면 추가’에서 이미지, PDF, DWG를 함께 선택할 수 있습니다.'})
 }
 function replace(next){
  if(busy)return toast('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
@@ -177,7 +177,7 @@ $('stage').onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];up
 $('stage').onpointerup=$('stage').onpointercancel=()=>drag=null;
 function lock(label){
  busy=!!label;$('busy').textContent=label||'';$('busy').hidden=!busy;
- for(const k of [...all,'calibrate','batchAI','addDrawing','batchDetails','save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty'])$(k).disabled=busy;
+ for(const k of [...all,'calibrate','batchAI','addDrawing','batchDetails','save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty','cadLink','cadExport'])$(k).disabled=busy;
  $('vision').disabled=busy||!state.image;
  document.body.style.pointerEvents=label==='PDF 생성 중'?'none':'';
  calculate();
