@@ -167,5 +167,20 @@
     return finish();
   }
 
-  root.Extract = Object.freeze({parse});
+  // A file name can describe stock instead of the finished part. Never send
+  // this hint through the OCR auto-fill path or overwrite a different value.
+  function roundHint(filename, fields={}) {
+    const stem=String(filename||'').normalize('NFKC').trim().toUpperCase()
+      .replace(/\s*·\s*\d+쪽$/, '').replace(/\.(PDF|PNG|JPE?G|WEBP|BMP|DWG)$/, '');
+    const m=/^(?:D|[Ø∅⌀ΦФ])\s*(\d{1,5}(?:\.\d{1,4})?)\s*[X×✕*]\s*(\d{1,5}(?:\.\d{1,4})?)\s*L$/.exec(stem);
+    if(!m)return null;
+    const dims={length:Number(m[2]),width:Number(m[1]),height:Number(m[1])};
+    for(const [key,n] of Object.entries(dims)){
+      if(n<0.001||n>10000)return null;
+      if(fields[key]!=null && fields[key]!=='' && Number(fields[key])!==n)return null;
+    }
+    return dims;
+  }
+
+  root.Extract = Object.freeze({parse,roundHint});
 })(globalThis);

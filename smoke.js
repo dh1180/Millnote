@@ -59,6 +59,30 @@ assert(refused&&(await call('status')).model===visionModel,'client cannot switch
  $('modalActions').lastChild.click();
  assert(read().material==='SM45C' && read().extra==0 && read().slots>=0 && read().cross,'AI review allowlist');
 
+ // Scanned round part with no material and a missing transverse dimension.
+ load({filename:'D150x42L.pdf · 1쪽',sourcePages:1,image:original});
+ assert(!current&&!$('quotePreview').hidden&&$('save').disabled&&$('pdf').disabled,'round stock previews never qualify as a quote');
+ $('rotate').click();
+ assert(state.image===original&&state.rotation===90,'quarter turn preserves the original scan');
+ review({length:42,width:150,slots:1,faces:3,material:'unknown'});
+ assert($('reviewPrice').textContent.includes('재질')&&$('reviewPrice').textContent.includes('S45C'),'review distinguishes assumptions from extracted facts');
+ $('modalActions').lastChild.click();
+ assert(!current&&!totals().ok&&!read().height&&!read().material,'no automatic grade or height');
+ $('completeSpec').click();
+ assert($('draft_height').value==='150'&&!$('draft_material').value&&$('modalActions').lastChild.disabled,'confirm round dimensions and require grade');
+ $('draft_material').value='S45C';$('draft_material').dispatchEvent(new Event('input',{bubbles:true}));
+ assert($('draft_barDiameter').value==='155','show separate stock allowance');
+ $('draft_barDiameter').value='120';$('draft_barDiameter').dispatchEvent(new Event('input',{bubbles:true}));
+ assert($('modalActions').lastChild.disabled,'undersized stock cannot be accepted');
+ closeDialog();
+ assert(!current&&!read().material,'cancel leaves estimate unchanged');
+ $('completeSpec').click();$('draft_material').value='SUS304';$('draft_material').dispatchEvent(new Event('input',{bubbles:true}));
+ $('modalActions').lastChild.click();
+ assert(current&&current.r.process.mode==='mixed'&&totals().ok&&current.r.total===Pricing.estimate({...read(),height:150,barDiameter:155},1).total,'confirmed preview prices the same part');
+ load({filename:'sheet.pdf · 1쪽',image:original,spec:{length:42,width:150,height:150}});
+ assert(!current&&!$('quotePreview').hidden&&$('quotePreview').textContent.includes('SUS304'),'missing material alone displays estimates');
+ load({filename:'D150x42L.pdf · 1쪽',sourcePages:2,image:original});
+ assert(!current&&$('quotePreview').hidden,'multi-page PDF cannot infer uniform dimensions');
  const file=i=>new File([Uint8Array.from(atob(examples[i].split(',')[1]),c=>c.charCodeAt(0))],'Part-'+i+'.png',{type:'image/png'});
  preset(1);state.starter=true;
  await importFiles([file(1),file(2)]);

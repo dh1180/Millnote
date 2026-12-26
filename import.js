@@ -112,7 +112,7 @@ async function readPdf(file,limit,link,accept,skipped){
    try{
     const {image}=await call('pdfImportPage',{page});
     if(!/^data:image\/(png|jpeg);base64,/.test(image))throw Error('페이지를 표시할 수 없습니다.');
-    await accept({image,filename,name,sourcePage:page+1})
+    await accept({image,filename,name,sourcePage:page+1,sourcePages:pages})
    }catch(e){skipped.push(filename+' · '+e.message)}
   }
  }finally{await call('pdfImportClose')}
@@ -168,7 +168,7 @@ async function linkCad(file){
    if(jobs.reduce((n,j)=>n+(j===state?part.image:j.image).length,0)>imageBudget)throw Error('도면 용량 한도를 초과했습니다.');
    const result=await inspectImage(part,false);
    // Linking an updated print must never override entered specifications.
-   state.image=part.image;state.cad.linked=part.filename;
+   state.rotation=0;state.image=part.image;state.cad.linked=part.filename;
    state.facts=result.facts;state.raw=result.raw;state.candidates=result.candidates;
    const fields=['material','length','width','height'].filter(k=>state.spec[k]===''&&result.spec[k]!=='');
    fill(Object.fromEntries(fields.map(k=>[k,result.spec[k]])));

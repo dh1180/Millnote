@@ -88,3 +88,16 @@ for (const marker of ['INCH','단위 IN','in','cm','인치','"','″']) {
 for (const text of [null, undefined, 'none', 'x'.repeat(200000)]) check(text, {});
 assert.equal(check(Array.from({length:100},(_,i)=>i+1).join(' '),{}).length,12);
 console.log('extract OK');
+
+const {roundHint}=globalThis.Extract;
+for(const name of ['D150x42L.pdf · 1쪽','⌀150 × 42L.PNG','Φ150X42L','Ｄ１５０ｘ４２Ｌ.pdf']){
+  assert.deepEqual(roundHint(name,{length:'42'}),{length:42,width:150,height:150});
+}
+assert.deepEqual(roundHint('Ø34.5x13.2L'),{length:13.2,width:34.5,height:34.5});
+for(const name of ['12x15L.pdf','D12x15.pdf','D0x15L','D12000x2L','D1x2L-in.pdf','2-D12x13L','D12x13Lx20','D12x13L.pdf.bak']){
+  assert.equal(roundHint(name),null);
+}
+assert.equal(roundHint('D12x15L.pdf',{height:7}),null);
+assert.equal(roundHint('D12x15L.pdf',{width:13}),null);
+assert.equal(roundHint('D12x15L.pdf',{length:'20'}),null);
+assert.equal(parse('D150x42L.pdf').height,undefined);
