@@ -12,23 +12,13 @@
  $('range').click();assert($('tierRows').innerText.includes('32,460~48,690원'),'sensitivity view');
 $('range').click();
 await settings();
-assert($('modelMode').value==='auto'&&$('model').value==='openrouter/free'&&$('manualModel').hidden,'migrate Neon to free automatic routing');
+const status=await call('status');
+assert(status.ready&&status.model===visionModel,'release uses pinned model');
+assert(!$('modelMode')&&!$('token')&&$('modalContent').textContent.includes(visionModel),'no model or provider key input');
 $('toast').hidden=true;await call('capture',{name:'free'});
-$('modelMode').value='manual';$('modelMode').onchange();
-assert(!$('manualModel').hidden,'free custom model input');
-$('model').value='vendor/drawing:free';$('model').oninput();
-await call('config',{model:$('model').value,key:'',remember:false});
-assert((await call('status')).model==='vendor/drawing:free','save free model');
-let refused=false;try{await call('config',{model:'google/gemini-4-neon',key:'',remember:false})}catch(e){refused=true}
-assert(refused&&(await call('status')).model==='vendor/drawing:free','native config rejects paid model without overwriting');
-$('modelMode').value='auto';$('modelMode').onchange();
-assert($('model').value==='openrouter/free','return to free auto');
-$('token').value="placeholder-test-not-a-secret";
-$('remember').checked=true;
-await call('config',{model:$('model').value,key:$('token').value,remember:true});
-assert((await call('status')).remember,'encrypted storage');
-await call('forget');closeDialog();
-const status=await call('status');assert(!status.ready,'clean config');
+closeDialog();
+let refused=false;try{await call('config',{model:'openrouter/free'})}catch(e){refused=true}
+assert(refused&&(await call('status')).model===visionModel,'client cannot switch model');
  await $('save').onclick();const list=await call('list');
  assert(list.length>0,'history');
  load(await call('get',{id:list[0].id}));assert(state.image===examples[1] && current.q===10,'restore');
@@ -86,7 +76,7 @@ const status=await call('status');assert(!status.ready,'clean config');
  try{
   call=async action=>{
    if(action!=='analyze')throw Error('unexpected request');
-   calls++;return {holes:4+calls,_usedModel:'vendor/drawing:free'}
+   calls++;return {holes:4+calls,_usedModel:visionModel}
   };
   const waitReview=async()=>{
    for(let i=0;i<100;i++){
@@ -95,8 +85,11 @@ const status=await call('status');assert(!status.ready,'clean config');
    }
    throw Error('no AI review dialog')
   };
+  await vision();
+  assert(calls===1&&!!$('ai_holes')&&!busy,'one-click analysis opens review');
+  closeDialog();calls=0;
   const run=runBatch([0,1]);await waitReview();
-  assert($('modalContent').textContent.includes('vendor/drawing:free'),'display serving model');
+  assert($('modalContent').textContent.includes(visionModel),'display serving model');
   $('modalActions').querySelector('.primary').click();
   await waitReview();$('modalActions').firstChild.click();await run;
   assert(calls===2&&jobs[0].spec.holes==5&&jobs[1].spec.holes==1,'AI batch apply then skip with mock');

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -26,11 +25,8 @@ static class RouterProbeTests
     {
         var serializer = new JavaScriptSerializer();
         string image = RouterProbe.CreateImage();
-        var payload = serializer.Deserialize<Fields>(Router.Build(Router.Model, image));
-        var user = (Fields)((IList)payload["messages"])[1];
-        var parts = (IList)user["content"];
-        var picture = (Fields)parts[1];
-        Check(parts.Count == 2 && (string)((Fields)picture["image_url"])["url"] == image,
+        var payload = serializer.Deserialize<Fields>(Router.Build(image));
+        Check(payload.Count == 1 && (string)payload["image"] == image,
               "generated image is the only image in the request");
         using (var data = new MemoryStream(Convert.FromBase64String(image.Split(',')[1])))
         using (var bitmap = Image.FromStream(data))
@@ -41,7 +37,7 @@ static class RouterProbeTests
 
         string json = serializer.Serialize(new { material = "SUS304", length = 120, width = 12.0m, height = 8 });
         var valid = Router.Parse(serializer.Serialize(new {
-            choices = new[] { new { finish_reason = "stop", message = new { content = json } } }
+            model = Router.Model, choices = new[] { new { finish_reason = "stop", message = new { content = json } } }
         }));
         RouterProbe.Validate(valid);
         Check(true, "parsed material and three dimensions");
@@ -57,4 +53,3 @@ static class RouterProbeTests
         Reject(null, "absent response");
     }
 }
-

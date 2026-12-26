@@ -33,3 +33,10 @@
 *.DWG
 *.cad
 *.part
+
+# Local test & signing files
+/test-classes/
+**/RelayAccess.java
+**/app-access.txt
+**/keystore.password
+*.dpapi

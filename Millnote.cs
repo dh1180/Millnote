@@ -16,19 +16,15 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     static string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Millnote");
     readonly WebView2 view = new WebView2();
     readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength=24000000 };
-    string key="", model=Router.Model;
-    bool saved;
     readonly PdfImport pdfImport = new PdfImport();
     bool tracing, sending, rendering;
-    string keyPath { get {return Path.Combine(root,"token.bin");} }
-    string modelPath { get {return Path.Combine(root,"model-choice.txt");} }
     string quotes { get {return Path.Combine(root,"quotes");} }
     const string Reference="C04615C8A4AB25041840A4BC997AD38C4EDE405B2C629FA06286AAB9800743D4";
     [STAThread] static void Main(){
@@ -68,16 +64,6 @@ sealed class Millnote : Form {
     async void Start(object o,EventArgs a){
         try{
             Directory.CreateDirectory(quotes);
-            try{
-                string file=File.Exists(modelPath)?modelPath:Path.Combine(root,"model.txt");
-                if(File.Exists(file)) model=Router.SavedModel(File.ReadAllText(file).Trim());
-            }catch{model=Router.Model;}
-            try{
-                if(File.Exists(keyPath)){
-                    key=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(keyPath),null,DataProtectionScope.CurrentUser));
-                    saved=true;
-                }
-            }catch{saved=false;key="";}
             #if TEST
             Action<string> trace=x=>File.AppendAllText(Path.Combine(root,"trace.txt"),x+"\n");
             trace("before env");
@@ -112,6 +98,10 @@ sealed class Millnote : Form {
             w.Settings.IsPasswordAutosaveEnabled=false;
             w.Settings.IsGeneralAutofillEnabled=false;
             w.Settings.IsStatusBarEnabled=false;
+            // Drawing gestures belong to the preview. Keep the rest of the
+            // page and its quote inputs at the current application scale.
+            w.Settings.IsPinchZoomEnabled=false;
+            w.Settings.IsZoomControlEnabled=false;
             bool first=true; w.NavigationStarting+=(s,e)=>{ e.Cancel=!first || !(e.Uri=="about:blank" || e.Uri.StartsWith("data:text/html",StringComparison.Ordinal)); first=false; };
             w.NewWindowRequested+=(s,e)=>{e.Handled=true;};
             w.PermissionRequested+=(s,e)=>{e.State=CoreWebView2PermissionState.Deny;};
@@ -165,31 +155,14 @@ sealed class Millnote : Form {
         try{return CheckCad(Convert.FromBase64String(data));}
         catch(FormatException){throw new ApplicationException("DWG 데이터를 읽을 수 없습니다.");}
     }
-    object Status(){return new {ready=key.Length>0,remember=saved,model=model};}
     async Task<object> DispatchRequest(string action,Dict args){
-        if(action=="status")return Status();
-        if(action=="config"){
-            string next=Router.CheckModel(Get(args,"model").Trim());
-            string token=Get(args,"key").Trim();
-            if(token.Length==0)token=key;
-            if(token.Length>0 && !Regex.IsMatch(token,@"\A[a-zA-Z0-9_.-]{12,512}\z")) throw new ApplicationException("키에 공백이나 허용되지 않는 문자가 있습니다.");
-            bool remember=args.ContainsKey("remember") && true.Equals(args["remember"]) && token.Length>0;
-            WriteAtomic(modelPath,Encoding.UTF8.GetBytes(next));
-            if(remember) WriteAtomic(keyPath,ProtectedData.Protect(Encoding.UTF8.GetBytes(token),null,DataProtectionScope.CurrentUser));
-            else if(File.Exists(keyPath)) File.Delete(keyPath);
-            saved=remember;key=token;model=next;
-            return Status();
-        }
-        if(action=="forget"){
-            if(File.Exists(keyPath))File.Delete(keyPath);
-            saved=false;key="";return Status();
-        }
+        if(action=="status")return new {ready=Router.Ready,model=Router.Model};
         if(action=="analyze"||action=="probe"){
             if(sending)throw new ApplicationException("이미 분석 중입니다.");
             sending=true;
             try {
-                if(action=="probe")return await RouterProbe.Run(key,model);
-                return await Router.Analyze(key,model,Get(args,"image"));
+                if(action=="probe")return await RouterProbe.Run();
+                return await Router.Analyze(Get(args,"image"));
             }
             finally {sending=false;}
         }
@@ -341,7 +314,7 @@ sealed class Millnote : Form {
             data=await DispatchRequest(action,(Dict)envelope["args"]);
         }catch(Exception ex){
             if(ex is ApplicationException)error=ex.Message;
-            else if(action=="analyze"||action=="probe")error="OpenRouter 연결에 실패했습니다. 인터넷 연결과 응답 시간을 확인하세요.";
+            else if(action=="analyze"||action=="probe")error="Millnote 분석 서버에 연결하지 못했습니다. 인터넷 연결과 응답 시간을 확인하세요.";
             else if(action=="ocr")error="문자 인식을 사용할 수 없습니다. Windows OCR 언어 팩을 확인하거나 사양을 입력하세요.";
             else error="작업을 마치지 못했습니다. 저장 위치와 파일 권한을 확인하세요.";
 #if TEST
@@ -351,8 +324,3 @@ sealed class Millnote : Form {
         if(!IsDisposed && !view.IsDisposed)try{view.CoreWebView2.PostWebMessageAsJson(js.Serialize(new {id=id,data=data,error=error}));}catch{}
     }
 }
-
-
-
-
-

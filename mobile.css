@@ -61,8 +61,7 @@
   #zoom { right: 12px; bottom: 10px; height: 38px; }
   #zoom button { height: 35px; min-width: 36px; }
   #original { left: 12px; bottom: 10px; height: 38px; }
-  #art:not([style*="scale("]) :is(#diagram, #image),
-  #art[style*="scale(1)"] :is(#diagram, #image) { padding-block: 8px 52px; }
+  #art :is(#diagram, #image) { padding-block: 8px 52px; }
   .status { padding-block: 6px; min-height: 43px; }
   #status { min-width: 0; line-height: 1.5; }
   #evidence { min-height: 34px; margin-right: -5px; }
@@ -192,4 +191,14 @@
 @media screen and (max-height: 520px) {
   header { position: static; }
   #modal > .line, #modalActions:not(:empty) { position: static; }
+}
+
+@media screen {
+ #sendNotice { display:flex; align-items:baseline; gap:10px; padding:0 var(--pad) 11px;
+  line-height:1.5; color:#53657e; font-size:12px; word-break:keep-all; overflow-wrap:anywhere; }
+ #sendNotice strong { color:#2354b3; font-weight:650; white-space:nowrap; }
+}
+@media screen and (max-width:540px) {
+ #sendNotice { display:block; }
+ #sendNotice strong { margin-right:8px; }
 }
