@@ -212,17 +212,34 @@ function factsText(vals){
  return Object.entries(safeFields(vals)).map(([k,v])=>fieldNames[k]+' '+(typeof v==='boolean'?(v?'적용':'없음'):v+(schema[k]?.[1]||''))).join(' · ')||'자동으로 채울 수 있는 사양이 없습니다.'
 }
 $('evidence').onclick=()=>dialog('인식 내역',`<b>${esc(state.filename)}</b><p>${esc(state.status)}</p><div class="box">${esc(state.facts||state.note||'확인 가능한 값이 없습니다.')}</div>${state.facts?'<p>'+esc(state.note)+'</p>':''}${state.candidates?.length?'<p>치수 후보 (단위 확인 필요) · '+esc(state.candidates.join(', '))+'</p>':''}${state.raw?'<details><summary>문자 인식 원문</summary><pre>'+esc(state.raw)+'</pre></details>':''}`);
+const freeRouter='openrouter/free';
+function modelNotice(model){
+ return model===freeRouter?'OpenRouter가 요청마다 이미지와 JSON을 지원하는 무료 모델을 선택합니다. 처리하는 업체가 달라질 수 있습니다.':'선택한 무료 모델의 제공사가 도면을 처리합니다.'
+}
 async function settings(after=false){
  config=await call('status');
- dialog('AI 분석 설정',`<p>도면 한 장을 분석할 때마다 OpenRouter와 선택한 모델 제공사에 도면이 전달되며 이용료가 발생할 수 있습니다. ${android?'키 없이 직접 입력할 수 있습니다.':'로컬 문자 인식은 키 없이 사용할 수 있습니다.'}</p>
+ dialog('무료 AI 분석 설정',`<p>OpenRouter API 키로 무료 모델만 사용합니다. 한도에 도달하면 분석을 중단합니다. ${android?'키 없이 직접 입력할 수도 있습니다.':'로컬 문자 인식에는 키가 필요 없습니다.'}</p>
  <label>OpenRouter API 키<input id="token" type="password" autocomplete="off" placeholder="${config.ready?'등록됨 · 변경하려면 새 키 입력':'API 키 입력'}"></label>
  <label class="check"><input type="checkbox" id="remember" ${config.remember?'checked':''}>이 기기에 암호화하여 보관</label>
  <small>체크하지 않으면 종료 시 키가 사라집니다. 저장된 키도 삭제됩니다.</small>
- <label>이미지 입력과 JSON 출력을 지원하는 모델 ID<input id="model" autocomplete="off" value="${esc(config.model)}"></label>${config.ready?'<button class="subtle danger" id="forget">등록된 키 삭제</button>':''}`,[cancel,[after?'저장 후 분석 확인':'설정 저장',async()=>{
+ <label>모델 선택<select id="modelMode"><option value="auto">무료 자동 선택 (권장)</option><option value="manual">무료 모델 직접 지정</option></select></label>
+ <label id="manualModel">무료 모델 ID<input id="model" spellcheck="false" maxlength="130" autocomplete="off" placeholder="제공사/모델명:free"></label>
+ <p id="freeHint"></p>${config.ready?'<button class="subtle danger" id="forget">등록된 키 삭제</button>':''}`,[cancel,[after?'저장 후 분석 확인':'설정 저장',async()=>{
   if(after&&!config.ready&&!$('token').value.trim())throw Error('키를 입력해 주세요.');
   config=await call('config',{key:$('token').value.trim(),model:$('model').value,remember:$('remember').checked});
   $('token').value='';closeDialog();if(after==='batch')batchVision();else if(after)vision();else toast('설정을 저장했습니다.')
  },'primary']]);
+ const mode=$('modelMode'),field=$('model');
+ let custom=config.model===freeRouter?'':config.model;
+ mode.value=custom?'manual':'auto';
+ mode.onchange=()=>{
+  const auto=mode.value==='auto';
+  $('manualModel').hidden=auto;
+  field.value=auto?freeRouter:custom;
+  $('freeHint').textContent=auto?modelNotice(freeRouter):'이미지 입력과 JSON 출력을 지원하며 ID가 :free로 끝나는 모델을 입력하세요.'
+ };
+ field.oninput=()=>{custom=field.value};
+ mode.onchange();
  if(config.ready)addProbe();
  if($('forget'))$('forget').onclick=async()=>{config=await call('forget');closeDialog();toast('키를 삭제했습니다.')};
 }
@@ -230,7 +247,7 @@ $('settings').onclick=()=>settings();
 async function vision(){
  if(!state.image||busy)return;
  config=await call('status');if(!config.ready)return settings(true);
- dialog('이 도면을 AI로 분석할까요?',`<div class="box">${esc(state.filename)}<br>${esc(config.model)}</div><p>OpenRouter 및 모델 제공사로 선택한 도면의 이미지 내용을 전송합니다. 과금될 수 있으며, 외부 제공이 허용된 도면만 사용하세요.</p><p>결과를 검토한 뒤 적용할 항목을 선택할 수 있습니다.</p>`,[cancel,['전송하고 분석',async()=>{
+ dialog('이 도면을 AI로 분석할까요?',`<div class="box">${esc(state.filename)}<br>${esc(config.model)}</div><p>${modelNotice(config.model)} 선택한 이미지가 OpenRouter와 모델 제공사에 전송됩니다. 외부 제공이 허용된 도면만 사용하세요.</p><p>결과를 검토한 뒤 적용할 항목을 선택할 수 있습니다.</p>`,[cancel,['전송하고 분석',async()=>{
   closeDialog();lock('AI가 치수와 가공 형상을 읽고 있습니다…');
   try{const result=await call('analyze',{image:await normalize(state.image,true)});review(result)}
   finally{lock('')}
@@ -239,11 +256,11 @@ async function vision(){
 $('vision').onclick=vision;
 function review(result,position=''){
  const spec=safeFields(result),note=typeof result.note==='string'?result.note.slice(0,500):'';
- const keys=Object.keys(spec);
- dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b><p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
+ const keys=Object.keys(spec),used=typeof result._usedModel==='string'?result._usedModel:'';
+ dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b>${used?'<p>분석 모델　'+esc(used)+'</p>':''}<p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
  const chosen=Object.fromEntries(keys.filter(k=>$('ai_'+k).checked).map(k=>[k,spec[k]]));
  if(!Object.keys(chosen).length)throw Error('사양을 하나 이상 선택하세요.');
- if(chosen.material && chosen.material!==$('material').value)$('barDiameter').value='';fill(chosen);state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · 도면과 대조하세요.';state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec')
+ if(chosen.material && chosen.material!==$('material').value)$('barDiameter').value='';fill(chosen);state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · '+(used?used+' · ':'')+'도면과 대조하세요.';state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec')
  },'primary']]:[['닫기',closeDialog]])
 }
 $('formula').onclick=()=>{
@@ -298,7 +315,7 @@ document.addEventListener('keydown',e=>{
 function addProbe(){
  const button=document.createElement('button'),line=document.createElement('p'),result=document.createElement('p');
  button.type='button';button.textContent='연결 및 이미지 인식 테스트';
- line.textContent='저장한 키와 모델로 합성 이미지 1장만 전송합니다. 과금될 수 있습니다. 현재 도면은 보내지 않습니다.';
+ line.textContent='합성 이미지 1장으로 테스트합니다. 무료 요청 한도에 포함되며 현재 도면은 보내지 않습니다.';
  $('modalContent').append(line,button,result);
  button.onclick=async()=>{
   if($('token').value.trim()||$('model').value.trim()!==config.model){

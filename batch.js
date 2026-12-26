@@ -137,7 +137,7 @@ async function batchVision(){
  if(busy)return;
  config=await call('status');if(!config.ready)return settings('batch');
  const choices=jobs.map((j,i)=>j.image?`<label class="check"><input type="checkbox" data-vision="${i}" checked>${i+1}. ${esc(j.filename||j.name)}</label>`:'').join('');
- dialog('도면 일괄 분석',`<p>${esc(config.model)} · 미리보기가 있는 품목만 표시합니다. 품목당 한 번씩 요청합니다. 선택한 이미지가 OpenRouter와 모델 제공사에 전송되며 비용이 발생할 수 있습니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
+ dialog('도면 일괄 분석',`<p>${esc(config.model)} · ${modelNotice(config.model)} 선택한 이미지를 OpenRouter와 모델 제공사에 한 장씩 보냅니다. 품목당 무료 요청 1회가 필요합니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
  [cancel,['선택 도면 전송',async()=>{
   const indices=Array.from(document.querySelectorAll('[data-vision]:checked'),el=>+el.dataset.vision);
   if(!indices.length)throw Error('분석할 도면을 선택하세요.');

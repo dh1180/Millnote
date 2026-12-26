@@ -1,4 +1,4 @@
-# Millnote 1.3
+# Millnote 1.4
 
 Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적에 도면을 최대 20장까지 추가하고, 부품별 수량과 단가를 조정한 뒤 합계를 PDF로 내보낼 수 있습니다.
 
@@ -6,7 +6,7 @@ Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적�
 
 | 항목 | Windows | Android |
 |---|---|---|
-| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.3.apk` 설치 |
+| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.4.apk` 설치 |
 | 필수 구성 | .NET Framework 4.8과 [Microsoft Edge WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) | 최신 Android System WebView |
 | 도면 입력 | 파일 선택, Ctrl+O, 끌어놓기, Ctrl+V | 사진 또는 파일 선택 |
 | 사양 입력 | Windows 영어·한국어 OCR, 직접 입력, 선택적 AI 분석 | 직접 입력 또는 선택적 AI 분석 |
@@ -35,10 +35,12 @@ Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적�
 
 ## OpenRouter 연결
 
-- **설정**에서 OpenRouter 키와 이미지 입력 및 JSON 출력을 지원하는 모델 ID를 등록합니다. 기본 모델은 `google/gemini-4-neon`입니다. 키는 실행 중에만 유지하거나, 보관을 선택하면 Windows DPAPI 또는 Android Keystore를 사용해 암호화합니다. 앱에서 키를 지우면 해당 기기의 저장분만 삭제됩니다.
+- **설정**에서 OpenRouter API 키를 등록합니다. 기본값은 [무료 자동 선택](https://openrouter.ai/docs/guides/routing/routers/free-models-router)(`openrouter/free`)입니다. 이미지 입력과 JSON 출력을 지원하는 무료 모델을 요청마다 선택하므로 도면마다 다른 업체가 처리할 수 있습니다. 응답에 실제 모델 ID가 있으면 검토 화면에 표시합니다.
+- 이전 버전의 Gemini Neon 등 유료 모델 설정은 실행 시 무료 자동 선택으로 전환됩니다. 직접 지정하려면 **무료 모델 직접 지정**에서 `제공사/모델명:free` 형식의 지원 모델을 입력하세요. [무료 모델 목록](https://openrouter.ai/models?max_price=0)에서 이미지 입력과 JSON 출력 지원 여부를 확인하세요. 입력·출력·이미지·요청 가격의 상한을 모두 0으로 지정하며, 무료 모델을 이용할 수 없으면 유료 전환 없이 분석을 중단합니다.
+- 키는 실행 중에만 유지하거나, 보관을 선택하면 Windows DPAPI 또는 Android Keystore를 사용해 암호화합니다. 앱에서 키를 지우면 해당 기기의 저장분만 삭제됩니다.
 - 저장 후 **설정 → 연결 및 이미지 인식 테스트**를 누르면 자체 생성한 합성 이미지 1장으로 재질과 치수 3개를 점검합니다. 이때 현재 도면은 보내지 않습니다.
 - **AI 분석**으로 현재 도면을 검토합니다. 여러 장을 검토하려면 **일괄 분석**에서 원하는 도면만 골라 **선택 도면 전송**을 누르세요. 한 장씩 차례대로 전송하며, 각 결과에서 필요한 값만 적용하거나 **건너뛰기**로 다음 도면을 검토할 수 있습니다. 닫기나 취소를 누르면 남은 도면은 전송하지 않습니다. 견적 계산은 기기 안에서 실행합니다.
-- 전송을 승인한 이미지는 OpenRouter와 모델 제공사에 전달됩니다. 외부 반출이 허용된 도면에만 사용하세요. 연결 테스트와 도면 분석 모두 과금될 수 있으며, 여러 장을 분석하면 호출 횟수도 늘어납니다.
+- 전송을 승인한 이미지는 OpenRouter와 모델 제공사에 전달됩니다. 외부 반출이 허용된 도면에만 사용하세요. 연결 테스트와 도면 분석은 한 장마다 1회씩 요청합니다. [무료 사용 한도](https://openrouter.ai/docs/api/reference/limits)와 모델 제공 상황에 따라 이용이 제한될 수 있습니다. 한도에 걸리면 나중에 다시 시도하거나 직접 입력하세요.
 - 키나 고객 도면을 이슈·PR·로그에 붙여넣지 마세요. 키 관리는 [OpenRouter 설정](https://openrouter.ai/settings/keys)에서 할 수 있습니다.
 
 ## 빌드 및 테스트
@@ -60,7 +62,7 @@ foreach ($suite in "RouterTests","RouterProbeTests") {
 ./build.ps1 -Test -Sdk $sdk
 ```
 
-배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용합니다. 테스트에서는 모의 응답과 로컬 OCR, 키 보관·삭제, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
+배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용합니다. 테스트에서는 무료 모델 전환과 유료 요청 차단, 모의 응답과 로컬 OCR, 키 보관·삭제, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
 
 ### Android
 
@@ -70,4 +72,4 @@ Windows에서 PowerShell 7, JDK 17, Android SDK Platform 35, Android SDK Build-T
 pwsh -File .\android\build.ps1
 ```
 
-서명된 APK는 `android/out/Millnote-1.3.apk`에 생성됩니다. `android/private`의 로컬 서명 키와 인증 정보는 저장소나 배포 파일에 포함하지 마세요. 기존 앱을 업데이트하려면 동일한 서명 키가 필요하므로 안전한 별도 위치에 백업하세요.
+서명된 APK는 `android/out/Millnote-1.4.apk`에 생성됩니다. `android/private`의 로컬 서명 키와 인증 정보는 저장소나 배포 파일에 포함하지 마세요. 기존 앱을 업데이트하려면 동일한 서명 키가 필요하므로 안전한 별도 위치에 백업하세요.

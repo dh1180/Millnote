@@ -32,6 +32,8 @@ if(Test-Path 'mark.ico'){$refs+='/win32icon:mark.ico'}
 if($LASTEXITCODE -ne 0){throw 'Build error'}
 if($Test){
     [void](New-Item -ItemType Directory -Force "$out\test-data")
+    # Exercise the paid v1.3 preference in the isolated smoke-test profile.
+    Set-Content -LiteralPath "$out\test-data\model-choice.txt" -Value 'google/gemini-4-neon' -Encoding Ascii
     Copy-Item drawing.png "$out\test-data\ref.png"
     Copy-Item ocrtest\test0.png "$out\test-data\demo.png"
     if(Test-Path "$out\test-data\result.txt"){Remove-Item -LiteralPath "$out\test-data\result.txt"}
@@ -39,7 +41,7 @@ if($Test){
     if(-not $r.WaitForExit(150000)){throw 'Timeout'}
     $result=Get-Content "$out\test-data\result.txt" -Encoding UTF8
     $result
-    if($result.Count -lt 52 -or ($result | Where-Object {$_ -notmatch "^PASS " -and $_.Trim()})){throw 'Integration tests failed'}
+    if($result.Count -lt 58 -or ($result | Where-Object {$_ -notmatch "^PASS " -and $_.Trim()})){throw 'Integration tests failed'}
 }
 
 

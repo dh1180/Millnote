@@ -10,7 +10,7 @@ $root = $PSScriptRoot
 $repo = Split-Path -Parent $root
 $out = Join-Path $root "out"
 $private = Join-Path $root "private"
-$target = Join-Path $out "Millnote-1.3.apk"
+$target = Join-Path $out "Millnote-1.4.apk"
 if (!$IsWindows) { throw "The signing profile requires Windows DPAPI." }
 
 if (!$Sdk) {
@@ -125,7 +125,7 @@ try {
     [void](Invoke-MillnoteTool $align @("-c","4","signed.apk"))
     $info = Invoke-MillnoteTool $aapt @("dump","badging","signed.apk")
     if ($info -notmatch "(?m)^(min)?sdkVersion:'26'") { throw "APK requires the wrong Android version." }
-    foreach ($text in @("package: name='com.millnote.app'", "versionName='1.3'",
+    foreach ($text in @("package: name='com.millnote.app'", "versionName='1.4'",
         "targetSdkVersion:'35'", "launchable-activity: name='com.millnote.app.MainActivity'",
         "uses-permission: name='android.permission.INTERNET'")) {
         if (!$info.Contains($text)) { throw "APK manifest check failed for $text" }

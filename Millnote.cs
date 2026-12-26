@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -69,13 +69,10 @@ sealed class Millnote : Form {
         try{
             Directory.CreateDirectory(quotes);
             try{
-                // Keep explicit choices in the current profile. Only the old default migrates.
-                string legacy=Path.Combine(root,"model.txt");
-                if(File.Exists(modelPath)) model=Router.CheckModel(File.ReadAllText(modelPath).Trim());
-                else if(File.Exists(legacy)){
-                    string previous=Router.CheckModel(File.ReadAllText(legacy).Trim());
-                    if(previous!="google/gemini-3.5-flash") model=previous;
-                }
+                string file=File.Exists(modelPath)?modelPath:Path.Combine(root,"model.txt");
+                if(File.Exists(file)) model=Router.SavedModel(File.ReadAllText(file).Trim());
+            }catch{model=Router.Model;}
+            try{
                 if(File.Exists(keyPath)){
                     key=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(keyPath),null,DataProtectionScope.CurrentUser));
                     saved=true;
