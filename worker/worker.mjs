@@ -44,10 +44,19 @@ export function requestBody(image,profile=helium) {
 }
 export function sanitize(response,profile=helium) {
   if(typeof response.model!=='string'||!profile.accepted.test(response.model))throw Error('unexpected model');
-  const choice=response.choices?.[0],content=choice?.message?.content;
+  const choice=response.choices?.[0];
+  let content=choice?.message?.content;
+  if(choice?.finish_reason==='content_filter'||choice?.message?.refusal)throw Error('filtered');
+  if(Array.isArray(content)&&content.length<=128&&content.every(part=>part?.type==='text'&&typeof part.text==='string')){
+    content=content.map(part=>part.text).join('');
+  }
   if(choice?.finish_reason!=='stop'||typeof content!=='string'||content.length>60000)throw Error(choice?.finish_reason==='length'?'length':'result');
-  const clean=content.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'');
-  const raw=JSON.parse(clean);
+  const clean=content.trim();
+  if(!clean)throw Error('empty');
+  const fence=/^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(clean);
+  const decoded=JSON.parse(fence?fence[1]:clean);
+  // Only accept a complete, unambiguous single-part response.
+  const raw=Array.isArray(decoded)&&decoded.length===1?decoded[0]:decoded;
   if(!raw||Array.isArray(raw)||typeof raw!=='object')throw Error('empty');
   const parsed=Object.fromEntries(Object.entries(raw).filter(([k,v])=>keys.has(k)&&
     (typeof v==='boolean'||Number.isFinite(v)||(typeof v==='string'&&v.length<=500))));
@@ -105,11 +114,28 @@ async function requestDrawing(options,deadline,canSend,profile){
   }
 }
 
+function providerError(code,problem){
+  if(code===429)return error(429,classifyLimit({error:problem}));
+  if([408,504,524].includes(code))return error(504,'timeout');
+  if(!Number.isInteger(code)||code<300||code>599)return error(502,'result');
+  const status=code>=500?503:[400,402,404,413,422].includes(code)?code:502;
+  return error(status,'provider_'+code);
+}
+
+async function report(db,hash,status,reason){
+  try{
+    await db.prepare(`INSERT INTO drawing_failures(device_id,occurred,http_status,reason)
+      SELECT id,unixepoch(),?,? FROM devices WHERE device_hash=? AND status='approved'
+      ON CONFLICT(device_id) DO UPDATE SET occurred=excluded.occurred,
+      http_status=excluded.http_status,reason=excluded.reason`).bind(status,reason,hash).run();
+  }catch{ /* Diagnostic failures must never replace the original response. */ }
+}
+
 const service = {
   // Older installations can still have a scheduled diagnostic trigger.
   // It has no device approval and must not initiate an analysis.
   async scheduled(){},
-  async fetch(request,env) {
+  async fetch(request,env,ctx) {
     const url=new URL(request.url);
     if(url.protocol!=='https:'||url.search)return error(400);
     const enabled=env.HELIUM_ENABLED==='true';
@@ -124,6 +150,15 @@ const service = {
     const canSend=()=>approved(env.DB,gate.hash);
     const size=Number(request.headers.get('content-length'));
     if(!(size>0&&size<=maxBytes))return error(413);
+    async function diagnose(response){
+      if(profile===helium){
+        const {error:reason}=await response.clone().json();
+        const pending=report(env.DB,gate.hash,response.status,reason);
+        if(ctx?.waitUntil)ctx.waitUntil(pending);
+        else await pending;
+      }
+      return response;
+    }
     let phase='limit', timer;
     try {
       if(!(await env.LIMIT.limit({key:'millnote-v1'})).success)return error(429);
@@ -145,27 +180,28 @@ const service = {
         headers,body:payload
       },deadline,canSend,profile);
       if(!upstream)return error(403,'access_denied');
-      if(upstream.status===429)return upstream;
-      if(upstream.status===504)return error(504,'timeout');
-      if(!upstream.ok)return error([400,402,404,413,503].includes(upstream.status)?upstream.status:502,'provider_'+upstream.status);
+      if(upstream.status===429)return diagnose(upstream);
+      if(!upstream.ok)return diagnose(providerError(upstream.status));
       phase='decode';
       const data=await upstream.json();
       if(!await canSend())return error(403,'access_denied');
       // OpenRouter may finish with HTTP 200 and an error object instead of a completion.
       if(data?.error||data?.choices?.[0]?.error){
         const problem=data.error||data.choices[0].error;
-        if(Number(problem.code)===402)return error(402,'provider_402');
-        if(Number(problem.code)===429)return error(429,classifyLimit({error:problem}));
-        return error(502,'result');
+        return diagnose(providerError(Number(problem.code),problem));
       }
+      if(data?.choices?.[0]?.finish_reason==='error')return diagnose(error(503,'provider_error'));
       phase='validate';
       return json(sanitize(data,profile));
     }catch(e){
       // Return fixed codes only. Never log credentials, images, or provider output.
-      if(e.name==='TimeoutError'||e.name==='AbortError')return error(504,'timeout');
-      if(phase==='validate')return error(502,['unexpected model','unexpected effort','result','length','empty'].includes(e.message)
-        ? e.message.replace(' ','_') : 'invalid_json');
-      return error(502,phase+'_failed');
+      if(e.name==='TimeoutError'||e.name==='AbortError')return diagnose(error(504,'timeout'));
+      if(phase==='validate'){
+        const reason=['unexpected model','unexpected effort','result','length','empty','filtered'].includes(e.message)
+          ? e.message.replace(' ','_') : 'invalid_json';
+        return diagnose(error(reason==='empty'?422:502,reason));
+      }
+      return diagnose(error(phase==='upstream'?503:502,phase+'_failed'));
     }finally{if(timer)clearTimeout(timer)}
   }
 };

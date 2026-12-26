@@ -346,3 +346,25 @@ test('A revoked legacy device cannot use an outstanding provider retry',async t=
   assert.deepEqual(await check(403,'/v1/drawing',device,drawing),{error:'access_denied'});
   assert.equal(provider.mock.callCount(),1);
 });
+
+test('admin sees one redacted recent failure, diagnostics never block access',async t=>{
+ const {db,device,devices,approve,provider,check}=fixture(t);
+ const row=await approve();
+ provider.mock.mockImplementation(async()=>Response.json({model:MODEL,choices:[{finish_reason:'length',message:{content:'private'}}]}));
+ await check(502,draw,device,drawing);
+ const failure=(await devices()).items[0].failure;
+ assert.deepEqual(failure,{occurred:failure.occurred,http_status:502,reason:'length'});
+ assert.equal((await check(200,status,device)).failure,undefined);
+ provider.mock.mockImplementation(async()=>new Response('private',{status:500}));
+ await check(503,draw,device,drawing);
+ assert.equal((await devices()).items[0].failure.reason,'provider_500');
+ const rows=db.prepare('SELECT * FROM drawing_failures').all();
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].device_id,row.id);
+ assert.doesNotMatch(JSON.stringify(rows),/private/);
+ db.exec('UPDATE drawing_failures SET occurred=unixepoch()-86401');
+ assert.equal((await devices()).items[0].failure,undefined);
+ db.exec('DROP TABLE drawing_failures');
+ await check(503,draw,device,drawing);
+ assert.equal((await devices()).items[0].status,'approved');
+});

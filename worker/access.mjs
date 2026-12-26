@@ -32,6 +32,15 @@ async function list(db,body){
   const {results:items}=await db.prepare(
     'SELECT id,code,platform,name,status,created,updated,version FROM devices WHERE id < ? ORDER BY id DESC LIMIT 101'
   ).bind(body.cursor??Number.MAX_SAFE_INTEGER).all();
+  if(items.length){
+    try{
+      const failures=await db.prepare(`SELECT device_id,occurred,http_status,reason FROM drawing_failures
+        WHERE device_id BETWEEN ? AND ? AND occurred>=unixepoch()-86400`)
+        .bind(items.at(-1).id,items[0].id).all();
+      const byId=new Map(failures.results.map(({device_id,...failure})=>[device_id,failure]));
+      for(const row of items)if(byId.has(row.id))row.failure=byId.get(row.id);
+    }catch{ /* Keep approvals available during schema rollout. */ }
+  }
   const counts={pending:0,approved:0,rejected:0,revoked:0};
   const grouped=await db.prepare('SELECT status,COUNT(*) AS n FROM devices GROUP BY status').all();
   for(const row of grouped.results)counts[row.status]=row.n;
