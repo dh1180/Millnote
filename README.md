@@ -78,19 +78,6 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 - 앱의 기기 인증값은 첫 실행 시 생성하며 Android Keystore 또는 Windows DPAPI로 보호합니다. `POST /v1/access/request`는 최초 신청만 등록하며 `POST /v1/access/status`는 등록 내역을 조회합니다. 관리자 전용 `POST /v1/admin/list`와 `POST /v1/admin/decide`는 별도 인증을 사용합니다. 모든 인증값은 HTTPS Authorization 헤더로만 전송합니다.
 - `GET /health`는 바인딩 구성만 확인합니다. 운영 주소를 바꾸면 `Access.cs`와 `android/Approval.java`의 주소를 함께 변경하세요. 앱에 관리자·OpenRouter 키를 포함하거나 로그, 저장소에 인증값, 서명 파일, 사용자 도면을 남기지 마세요.
 
-## 사용 신청 이메일 알림
-
-- 새 기기가 처음 신청하면 관리자에게 메일을 한 통 보냅니다. 동일 기기의 중복 신청, 상태 조회, 승인 해제에는 보내지 않습니다. 업데이트 이전 신청도 일괄 발송하지 않습니다.
-- 알림에는 신청자, 운영체제, 12자리 기기 코드, 신청 시각과 관리자 페이지 링크가 있습니다. 주소나 연락처처럼 보이는 신청자 이름은 관리자 화면에서 확인하세요. 관리자 키와 도면은 메일에 포함하지 않습니다. 링크를 열어 로그인하고 기기 코드를 확인한 뒤 승인하거나 거절하세요.
-- 서버만 업데이트하면 1.7 앱에서 바로 사용할 수 있습니다. 메일 전송 중에도 신청 내역을 관리자 페이지에서 확인할 수 있습니다.
-
-### 운영 설정
-
-1. 기존 D1에도 [스키마](worker/schema.sql)를 적용합니다. 새 신청을 등록할 때 트리거가 `approval_mail`에 기기 ID를 한 번 기록합니다. 이 테이블에는 메일 본문이나 주소를 저장하지 않습니다.
-2. Cloudflare에서 발신 도메인을 설정하고 관리자 수신 주소를 인증합니다. [공식 설정 안내](https://developers.cloudflare.com/email-service/configuration/send-bindings/)에 따라 `send_email` 바인딩 이름을 `MAILER`로 지정하고 `destination_address`를 관리자 주소 하나로 제한합니다.
-3. Worker 환경 변수 `ALERT_FROM`에 발신 주소, `ALERT_TO`에 인증된 수신 주소, `ADMIN_URL`에 관리자 페이지의 고정 HTTPS 주소를 설정합니다. 경로는 `/admin`으로 끝나야 합니다. 요청 헤더와 앱 입력은 발신·수신 주소나 링크를 결정하지 않습니다.
-4. 기존 Worker 파일과 함께 `mail.mjs`, `notification.mjs`를 배포하고 Cron Trigger `*/5 * * * *`를 연결합니다. 처음에는 신청 직후 백그라운드에서 전송합니다. 실패하면 5분, 15분, 1시간, 6시간을 각각 기다린 뒤 다음 주기에 재시도합니다. 이미 처리한 신청은 재시도에서 제외합니다. 발송이 끝나면 대기열에서 삭제하며, 재시도를 모두 소진하면 `due`가 NULL이고 `last_error`에 오류 분류만 남습니다.
-
 ## 빌드 및 테스트
 
 ### Windows
@@ -100,7 +87,7 @@ Windows x64, PowerShell 7, Windows 10/11 SDK의 UnionMetadata, .NET Framework 4.
 ```powershell
 $sdk = "C:\SDK\Microsoft.Web.WebView2.1.0.2903.40"
 ./build.ps1 -Sdk $sdk
-node --test extract.test.js pricing.test.js dwg.test.js zoom.test.js worker/worker.test.mjs worker/access.test.mjs worker/notification.test.mjs
+node --test extract.test.js pricing.test.js dwg.test.js zoom.test.js worker/worker.test.mjs worker/access.test.mjs
 foreach ($suite in "RouterTests","RouterProbeTests","AccessTests") {
   & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:$suite.exe /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Net.Http.dll /r:System.Security.dll Access.cs Router.cs RouterProbe.cs "$suite.cs"
   if ($LASTEXITCODE) { throw "컴파일 실패" }
