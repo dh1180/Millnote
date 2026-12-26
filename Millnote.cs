@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -206,7 +206,7 @@ sealed class Millnote : Form {
             foreach(var file in new DirectoryInfo(quotes).GetFiles("*.json").OrderByDescending(f=>f.LastWriteTimeUtc)){
                 try {
                     var row=js.Deserialize<Dict>(File.ReadAllText(file.FullName));
-                    items.Add(new Dict{{"id",Path.GetFileNameWithoutExtension(file.Name)},{"name",row["name"]},{"date",row["date"]},{"summary",row["summary"]}});
+                    items.Add(new Dict{{"id",Path.GetFileNameWithoutExtension(file.Name)},{"name",row["name"]},{"date",row["date"]},{"summary",row["summary"]},{"groupId",Get(row,"groupId")},{"groupIndex",row.ContainsKey("groupIndex")?row["groupIndex"]:0}});
                 }catch{continue;}
             }
             return items;
@@ -225,7 +225,7 @@ sealed class Millnote : Form {
             await Task.Yield();
             string path;
 #if TEST
-            path=Path.Combine(root,"quote.pdf");
+            path=Path.Combine(root,Get(args,"test")=="multi"?"multi.pdf":"quote.pdf");
 #else
             using(var dialog=new SaveFileDialog {Filter="PDF 문서|*.pdf",DefaultExt="pdf",AddExtension=true,OverwritePrompt=true,FileName="Millnote_"+DateTime.Now.ToString("yyyyMMdd_HHmm")+".pdf"}){
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return false;
@@ -248,6 +248,8 @@ sealed class Millnote : Form {
         if(action=="testimage")return "data:image/png;base64,"+Convert.ToBase64String(File.ReadAllBytes(Path.Combine(root,Get(args,"name")=="demo"?"demo.png":"ref.png")));
         if(action=="capture"){
             if(Get(args,"name")=="small")ClientSize=new Size(1190,692);
+            if(Get(args,"name")=="phone") { MinimumSize=new Size(320,480);ClientSize=new Size(390,844); }
+            if(Get(args,"name")=="normal")ClientSize=new Size(1360,900);
             await Task.Delay(250);
             using(var fs=File.Create(Path.Combine(root,Get(args,"name")+".png"))) await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,fs);
             return true;

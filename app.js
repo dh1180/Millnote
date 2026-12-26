@@ -14,12 +14,21 @@ const icons={
 const ic=name=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
 document.querySelectorAll('[data-ic]').forEach(e=>e.insertAdjacentHTML('afterbegin',ic(e.dataset.ic)));
 let seq=0;const pending=new Map();
-chrome.webview.addEventListener('message',event=>{
- const {id,data,error}=event.data, p=pending.get(id); if(!p)return;
+const android=typeof window.MillnoteNative?.postMessage==='function';
+document.body.classList.toggle('android',android);
+if(android)$('empty').querySelector('span').textContent='눌러서 사진 또는 파일 선택';
+function receive({id,data,error}){
+ const p=pending.get(id); if(!p)return;
  pending.delete(id);error?p.reject(new Error(error)):p.resolve(data);
-});
+}
+if(android)window.millnoteReceive=receive;
+else chrome.webview.addEventListener('message',event=>receive(event.data));
 function call(action,args={}){return new Promise((resolve,reject)=>{
- const id=++seq;pending.set(id,{resolve,reject});chrome.webview.postMessage({id,action,args});
+ const id=++seq;pending.set(id,{resolve,reject});
+ try{
+  if(android)window.MillnoteNative.postMessage(JSON.stringify({id,action,args}));
+  else chrome.webview.postMessage({id,action,args});
+ }catch(e){pending.delete(id);reject(e)}
 })}
 let timer;
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3800)}
@@ -75,7 +84,7 @@ for(const t of ['spec','cost','note'])$(t+'Tab').onclick=()=>tab(t);
 function change(){if(!Pricing.bars[$('material').value])$('barDiameter').value='';dirty=true;calculate()}
 for(const k of all)$(k).addEventListener('input',change);
 $('resetRates').onclick=()=>{fill({materialCost:'',setupCost:'',minutes:'',hourly:Pricing.defaultHourly,floorSetup:true});change()};
-function setQty(q){$('qty').value=Math.max(1,Math.min(999999,q));change()}
+function setQty(q){if(busy)return;$('qty').value=Math.max(1,Math.min(999999,q));change()}
 $('less').onclick=()=>setQty(+$('qty').value-1);
 $('more').onclick=()=>setQty(+$('qty').value+1);
 function row(a,b){return `<div class="line"><span>${a}</span><b>${b}</b></div>`}
@@ -106,7 +115,7 @@ function calculate(){
   $('total').textContent='—';$('unit').textContent=e.message;$('duration').textContent='';$('stripe').replaceChildren();$('breakdown').textContent='필수 항목을 채우면 견적이 계산됩니다.';$('tierRows').replaceChildren();
   $('auto').textContent=e.message;$('warnings').textContent=state.note||'재질과 외형 치수를 먼저 확인하세요.';
  }
- $('save').disabled=$('pdf').disabled=!current||busy;
+ refreshBatch();
 }
 $('tierRows').onclick=e=>{let tr=e.target.closest('tr');if(tr)setQty(+tr.dataset.q)};
 $('tierRows').onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();e.target.click()}};
@@ -121,17 +130,13 @@ function stage(reset=true){
  $('status').textContent=state.status;$('evidence').hidden=!state.image;
  if(reset)fit();calculate()
 }
-function load(item){
- state={name:'새 가공 견적',image:'',filename:'',sample:0,diagram:false,note:'',raw:'',status:'이미지를 불러오면 이 PC에서 문자를 인식합니다.',...item};
- fill({...base,...item.spec,floorSetup:item.id&&!Object.hasOwn(item.spec,'floorSetup')?false:(item.spec?.floorSetup??true)});dirty=false;tab('spec');stage();
-}
 function preset(index,original=false){
- const p=presets[index];load({...p,sample:index,image:examples[index],diagram:index===1&&!original,status:original?'내장 예제 파일과 일치해 저장된 예시 사양을 적용했습니다.':'예제 사양과 참고 임률을 적용했습니다. 도면을 놓으면 새로 분석합니다.'})
+ const p=presets[index];load({...p,sample:index,image:examples[index],diagram:index===1&&!original,status:original?'내장 예제 파일과 일치해 저장된 예시 사양을 적용했습니다.':'예제입니다. ‘도면 추가’에서 여러 장을 한 번에 선택할 수 있습니다.'})
 }
 function replace(next){
  if(busy)return toast('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
  if(!dirty){closeDialog();return next()}
- dialog('현재 견적을 바꿀까요?','<p>저장하지 않은 변경 내용은 사라집니다.</p>',[cancel,['변경 내용 버리기',()=>{closeDialog();return next()},'primary']]);
+ dialog('현재 견적을 바꿀까요?','<p>저장하지 않은 모든 품목의 변경 내용은 사라집니다.</p>',[cancel,['변경 내용 버리기',()=>{closeDialog();return next()},'primary']]);
 }
 $('samples').onclick=()=>{
  dialog('예제 도면 선택',presets.slice(1).map((p,i)=>`<button class="sample" id="demo${i+1}">${i+1}. ${p.name}<small>${p.spec.material} · ${p.spec.length} × ${p.spec.width} × ${p.spec.height} mm &nbsp; / &nbsp; ${i?'단차 보스, 교차 유로':'장공, 곡면, 전용 지그'}</small></button>`).join('')+'<p>설명용 예제입니다. 불러오면 해당 예제의 임률과 사양이 적용됩니다.</p>');
@@ -143,10 +148,11 @@ $('editorNav').onclick=()=>{window.scrollTo({top:0,behavior:'smooth'});tab('spec
 $('nameBtn').onclick=()=>{
  dialog('견적명 수정',`<input id="newName" maxlength="50" value="${esc(state.name)}" aria-label="견적명">`,[cancel,['적용',()=>{
   if(!$('newName').value.trim())throw Error('견적명을 입력하세요.');
-  state.name=$('name').textContent=$('newName').value.trim();dirty=true;closeDialog()
+  state.name=$('name').textContent=$('newName').value.trim();dirty=true;closeDialog();refreshBatch()
  },'primary']]);$('newName').select();$('newName').onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing)$('modalActions').lastChild.click()}
 };
 function updateZoom(){
+ $('stage').classList.toggle('zoomed',zoom>1);
  const b=$('stage').getBoundingClientRect();
  x=Math.min(b.width*(zoom-1)/2,Math.max(-b.width*(zoom-1)/2,x));y=Math.min(b.height*(zoom-1)/2,Math.max(-b.height*(zoom-1)/2,y));
  $('art').style.transform=`translate(${x}px,${y}px) scale(${zoom})`;$('fit').textContent=Math.round(zoom*100)+'%'
@@ -154,7 +160,14 @@ function updateZoom(){
 function fit(){zoom=1;x=y=0;updateZoom()}
 function scale(by,cx=0,cy=0){const prev=zoom;zoom=Math.max(1,Math.min(10,zoom*by));x=cx-(cx-x)*zoom/prev;y=cy-(cy-y)*zoom/prev;updateZoom()}
 $('fit').onclick=fit;$('plus').onclick=()=>scale(1.3);$('minus').onclick=()=>scale(1/1.3);
-$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('stage').requestFullscreen()};
+$('full').onclick=()=>{
+ if(android){
+  const expanded=document.body.classList.toggle('expanded');
+  $('full').title=expanded?'확대 화면 닫기':'전체 화면';
+  fit();return
+ }
+ if(document.fullscreenElement)document.exitFullscreen();else $('stage').requestFullscreen()
+};
 $('stage').onwheel=e=>{
  if(!state.image||(!e.ctrlKey&&!document.fullscreenElement))return;
  e.preventDefault();const b=$('stage').getBoundingClientRect();scale(e.deltaY>0?0.85:1.18,e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2)
@@ -164,7 +177,7 @@ $('stage').onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];up
 $('stage').onpointerup=$('stage').onpointercancel=()=>drag=null;
 function lock(label){
  busy=!!label;$('busy').textContent=label||'';$('busy').hidden=!busy;
- for(const k of [...all,'save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty'])$(k).disabled=busy;
+ for(const k of [...all,'calibrate','batchAI','addDrawing','batchDetails','save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty'])$(k).disabled=busy;
  $('vision').disabled=busy||!state.image;
  document.body.style.pointerEvents=label==='PDF 생성 중'?'none':'';
  calculate();
@@ -176,11 +189,11 @@ async function normalize(image,always=false){
  const img=new Image();img.src=image;
  try{await img.decode()}catch{throw Error('열 수 없는 이미지입니다. PNG 또는 JPG로 다시 저장해 주세요.')}
  if(img.width*img.height>48000000)throw Error('4,800만 픽셀 이하 이미지를 선택하세요.');
- if(!always&&/^data:image\/(png|jpeg);base64,/.test(image)&&image.length<16000000&&Math.max(img.width,img.height)<=5000)return image;
- const factor=Math.min(1,(always?3200:4400)/Math.max(img.width,img.height));
+ if(!always&&(!android||Math.max(img.width,img.height)<=2300&&image.length<4800000)&&/^data:image\/(png|jpeg);base64,/.test(image)&&image.length<16000000&&Math.max(img.width,img.height)<=5000)return image;
+ const factor=Math.min(1,(android?2300:always?3200:4400)/Math.max(img.width,img.height));
  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*factor));c.height=Math.max(1,Math.round(img.height*factor));
  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
- const png=c.toDataURL();const result=png.length<12000000?png:c.toDataURL('image/jpeg',.93);
+ const png=c.toDataURL();const result=png.length<(android?4800000:12000000)?png:c.toDataURL('image/jpeg',.93);
  if(result.length>17500000||result==='data:,')throw Error('도면 영역만 잘라서 다시 시도하세요.');
  return result;
 }
@@ -198,45 +211,17 @@ function safeFields(vals){
 function factsText(vals){
  return Object.entries(safeFields(vals)).map(([k,v])=>fieldNames[k]+' '+(typeof v==='boolean'?(v?'적용':'없음'):v+(schema[k]?.[1]||''))).join(' · ')||'자동으로 채울 수 있는 사양이 없습니다.'
 }
-async function ingest(file){
- if(!file||busy)return;
- if(!/^image\/(png|jpeg|webp|bmp)$/.test(file.type))return toast('PNG, JPG, WEBP, BMP 이미지 한 장을 선택하세요.');
- if(file.size>20*1024*1024)return toast('파일 크기는 최대 20 MB입니다.');
- lock('도면 이미지 확인 중');
- try{
-  const image=await normalize(await rawData(file));
-  load({image,filename:file.name,name:file.name.replace(/\.[^.]+$/,'').slice(0,50)||'새 견적',status:'도면 확인 중'});
-  dirty=true;lock('이 PC에서 문자 인식 중');
-  try{
-   const result=await call('ocr',{image});
-   if(result.reference){preset(result.reference,true);return}
-   const parsed=Extract.parse(result.text),vals=safeFields(parsed);fill(vals);
-   state.raw=result.text;state.facts=factsText(vals);state.candidates=parsed.candidates;
-   const missing=['material','length','width','height'].filter(k=>!(k in vals)).map(k=>fieldNames[k]);
-   state.status=missing.length?'문자 인식 · '+missing.join(', ')+' 확인 필요. 직접 입력하거나 AI 분석을 선택하세요.':'문자 인식 완료 · 나머지 항목은 기본값입니다. 형상을 확인하세요.';
-   state.note='인식한 항목 외에는 기본값입니다. 도면의 홀 개수와 셋업 방향, 공차를 확인하세요.';
-  }catch(e){state.status=e.message;state.note=e.message}
-  stage()
- }finally{lock('')}
-}
-const openFile=f=>{if(f)replace(()=>ingest(f))};
-$('upload').onclick=$('empty').onclick=()=>$('file').click();
-$('file').onchange=()=>{const f=$('file').files[0];$('file').value='';openFile(f)};
-document.addEventListener('paste',e=>{if(!$('modal').open&&e.clipboardData.files[0]){e.preventDefault();openFile(e.clipboardData.files[0])}});
-document.addEventListener('dragover',e=>{e.preventDefault();if(!$('modal').open&&!busy&&e.dataTransfer.types.includes('Files'))$('drag').hidden=false});
-document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('drag').hidden=true});
-document.addEventListener('drop',e=>{e.preventDefault();$('drag').hidden=true;if(!$('modal').open)openFile(e.dataTransfer.files[0])});
 $('evidence').onclick=()=>dialog('인식 내역',`<b>${esc(state.filename)}</b><p>${esc(state.status)}</p><div class="box">${esc(state.facts||state.note||'확인 가능한 값이 없습니다.')}</div>${state.facts?'<p>'+esc(state.note)+'</p>':''}${state.candidates?.length?'<p>치수 후보 (단위 확인 필요) · '+esc(state.candidates.join(', '))+'</p>':''}${state.raw?'<details><summary>문자 인식 원문</summary><pre>'+esc(state.raw)+'</pre></details>':''}`);
 async function settings(after=false){
  config=await call('status');
- dialog('AI 분석 설정',`<p>도면 한 장을 분석할 때마다 OpenRouter와 선택한 모델 제공사에 도면이 전달되며 이용료가 발생할 수 있습니다. 로컬 문자 인식은 키 없이 사용할 수 있습니다.</p>
+ dialog('AI 분석 설정',`<p>도면 한 장을 분석할 때마다 OpenRouter와 선택한 모델 제공사에 도면이 전달되며 이용료가 발생할 수 있습니다. ${android?'키 없이 직접 입력할 수 있습니다.':'로컬 문자 인식은 키 없이 사용할 수 있습니다.'}</p>
  <label>OpenRouter API 키<input id="token" type="password" autocomplete="off" placeholder="${config.ready?'등록됨 · 변경하려면 새 키 입력':'API 키 입력'}"></label>
- <label class="check"><input type="checkbox" id="remember" ${config.remember?'checked':''}>이 Windows 계정에 암호화하여 보관</label>
+ <label class="check"><input type="checkbox" id="remember" ${config.remember?'checked':''}>이 기기에 암호화하여 보관</label>
  <small>체크하지 않으면 종료 시 키가 사라집니다. 저장된 키도 삭제됩니다.</small>
  <label>이미지 입력과 JSON 출력을 지원하는 모델 ID<input id="model" autocomplete="off" value="${esc(config.model)}"></label>${config.ready?'<button class="subtle danger" id="forget">등록된 키 삭제</button>':''}`,[cancel,[after?'저장 후 분석 확인':'설정 저장',async()=>{
   if(after&&!config.ready&&!$('token').value.trim())throw Error('키를 입력해 주세요.');
   config=await call('config',{key:$('token').value.trim(),model:$('model').value,remember:$('remember').checked});
-  $('token').value='';closeDialog();if(after)vision();else toast('설정을 저장했습니다.')
+  $('token').value='';closeDialog();if(after==='batch')batchVision();else if(after)vision();else toast('설정을 저장했습니다.')
  },'primary']]);
  if(config.ready)addProbe();
  if($('forget'))$('forget').onclick=async()=>{config=await call('forget');closeDialog();toast('키를 삭제했습니다.')};
@@ -252,10 +237,10 @@ async function vision(){
  },'primary']])
 }
 $('vision').onclick=vision;
-function review(result){
+function review(result,position=''){
  const spec=safeFields(result),note=typeof result.note==='string'?result.note.slice(0,500):'';
  const keys=Object.keys(spec);
- dialog('AI 분석 결과 확인',`<p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
+ dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b><p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
  const chosen=Object.fromEntries(keys.filter(k=>$('ai_'+k).checked).map(k=>[k,spec[k]]));
  if(!Object.keys(chosen).length)throw Error('사양을 하나 이상 선택하세요.');
  if(chosen.material && chosen.material!==$('material').value)$('barDiameter').value='';fill(chosen);state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · 도면과 대조하세요.';state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec')
@@ -270,22 +255,6 @@ $('formula').onclick=()=>{
  <p><b>수량</b>　셋업비만 나눕니다. ±20%는 계산 단가를 단순히 위아래로 조정한 가정이며 시장가격 범위를 뜻하지 않습니다. 다수 동시 세팅 시 단가 설정에서 실제 시간을 입력하세요. VAT 선택 시 공급가액의 10%를 더합니다.</p>`)
 };
 function summary(s){return `${s.material} · ${s.length} × ${s.width} × ${s.height} mm`}
-$('save').onclick=async()=>{
- if(!current||busy)return;
- const {s,q,r}=current;
- const item={...state,spec:s,summary:summary(s)+' · '+num(q)+'개 · '+won(r.total)};
- lock('저장 중');
- try{await call('save',{item});dirty=false;toast('이 PC의 보관함에 새 견적을 저장했습니다.')}finally{lock('')}
-};
-async function history(){
- const list=await call('list');
- dialog('견적 보관함',list.length?'<p>이 PC에 저장된 견적입니다. 저장할 때마다 새 항목을 만듭니다.</p>'+list.map((it,i)=>`<div class="item"><button id="open${i}">${esc(it.name)}<small>${esc(it.summary)}<br>${esc(it.date)}</small></button><button class="subtle danger" id="remove${i}">삭제</button></div>`).join(''):'<p>저장한 견적이 없습니다. 견적 작성 후 저장을 눌러 주세요.</p>');
- list.forEach((it,i)=>{
-  $('open'+i).onclick=()=>replace(async()=>load(await call('get',{id:it.id})));
-  $('remove'+i).onclick=()=>dialog('보관함에서 삭제할까요?',`<p>${esc(it.name)} · ${esc(it.date)}<br>저장한 사양과 첨부 이미지가 삭제됩니다. 복구할 수 없습니다.</p>`,[['취소',history],['삭제',async()=>{await call('delete',{id:it.id});await history()},'danger']])
- })
-}
-$('historyBtn').onclick=history;
 function preparePrint(){
  const {s,r,q,compare}=current;
  const table=(heads,rows)=>`<table><thead><tr>${heads.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(cols=>'<tr>'+cols.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table>`;
@@ -312,17 +281,18 @@ function preparePrint(){
  <p class="foot">${state.sample?'예제 기반 · ':''}사양과 가정 단가를 바탕으로 계산한 참고 견적입니다. 도면, 공차, 소재 수급 및 실제 작업 시간을 확인한 후 확정하세요. 수량별 단가에는 셋업비 분산만 반영했습니다.</p>`
 }
 async function pdf(){
- if(!current||busy)return;
- preparePrint();lock('PDF 생성 중');
- try{if(await call('pdf'))toast('견적서 PDF를 저장했습니다.')}finally{lock('');$('print').replaceChildren()}
+ const t=totals();if(!t.ok||busy)return;
+ if(jobs.length>1)prepareGroupPrint(t);else preparePrint();
+ lock('PDF 생성 중');
+ try{if(await call('pdf'))toast(android?'인쇄 창을 닫았습니다.':'견적서 PDF를 저장했습니다.')}finally{lock('');$('print').replaceChildren()}
 }
-$('pdf').onclick=pdf;
+
 document.addEventListener('keydown',e=>{
  if($('modal').open||busy||!e.ctrlKey)return;
  if(e.key==='s'){e.preventDefault();$('save').click()}
  if(e.key==='o'){e.preventDefault();$('upload').click()}
 });
-preset(1);
+
 
 
 function addProbe(){

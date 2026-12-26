@@ -1,0 +1,195 @@
+/* Embedded phone/tablet UI. Keep the A4 print layout independent. */
+@media screen {
+  body.android {
+    -webkit-text-size-adjust: 100%;
+    font-family: "Roboto", "Noto Sans KR", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body.android button, body.android label.check, body.android [data-q] {
+    touch-action: manipulation;
+  }
+  body.android #stage { touch-action: pan-y; }
+  body.android #stage.zoomed { touch-action: none; }
+  body.android.expanded { overflow: hidden; }
+  body.android.expanded #stage {
+    position: fixed; inset: 0; z-index: 50; width: 100%; height: 100%; max-height: none;
+    background: white; border: none; touch-action: none;
+  }
+  body.android.expanded #full { background: #e6efff; color: var(--blue); }
+  body.android input, body.android textarea, body.android select { font-size: 16px; }
+  body.android input[type="checkbox"] { width: 18px; height: 18px; flex-shrink: 0; }
+  body.android button, body.android label.check { min-height: 40px; }
+  body.android .tabs button { min-height: 0; }
+  body.android .bar, body.android .tabs { min-height: 52px; }
+  body.android #zoom, body.android #original { height: 42px; }
+  body.android #zoom button { min-width: 39px; }
+  body.android .counter button { width: 40px; }
+  body.android #modalContent button { white-space: normal; height: auto; }
+  body.android #modalTitle { white-space: normal; overflow-wrap: anywhere; }
+  body.android #modalContent pre { font-family: monospace; }
+}
+
+@media screen and (max-width: 875px) {
+  :root { --gap: 14px; --input: 44px; --pad: 17px; }
+  html { scroll-padding-top: 64px; }
+  body { word-break: keep-all; overflow-wrap: anywhere; }
+  .wrap { width: calc(100% - 32px); }
+  header { position: sticky; top: 0; z-index: 18; }
+  nav.wrap { height: 56px; gap: 20px; }
+  .brand { display: flex; font-size: 20px; gap: 6px; letter-spacing: -.75px; }
+  .brand svg { width: 29px; height: 29px; }
+  .navs { gap: 10px; }
+  nav .actions { gap: 8px; }
+  .top { flex-wrap: nowrap; padding: 13px 0; }
+  .top .actions { gap: 8px; }
+  .top .actions button { padding: 0 13px; }
+  .top .project { gap: 10px; }
+  #nameBtn { font-size: 20px; }
+  #samples { min-height: 34px; }
+  .grid { grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+  .grid > .stack { display: contents; }
+  .grid > .stack > section { min-width: 0; }
+  .grid .viewer { order: 1; }
+  .grid .summary { order: 2; }
+  .grid #fields { order: 3; }
+  .grid .details { order: 4; }
+  .grid .tiers { order: 5; }
+  .bar { min-height: 57px; }
+  .bar .actions { gap: 7px; }
+  .bar button { padding: 0 10px; height: 38px; }
+  #stage { min-height: clamp(240px, 45vw, 360px); }
+  #zoom { right: 12px; bottom: 10px; height: 38px; }
+  #zoom button { height: 35px; min-width: 36px; }
+  #original { left: 12px; bottom: 10px; height: 38px; }
+  #art:not([style*="scale("]) :is(#diagram, #image),
+  #art[style*="scale(1)"] :is(#diagram, #image) { padding-block: 8px 52px; }
+  .status { padding-block: 6px; min-height: 43px; }
+  #status { min-width: 0; line-height: 1.5; }
+  #evidence { min-height: 34px; margin-right: -5px; }
+  .summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .amount { padding-block: 12px 16px; }
+  .amount h2 { font-size: 14px; }
+  .amount .vat { padding-block: 4px; }
+  .quantity { flex-direction: column; align-items: flex-start; justify-content: center; }
+  .counter button { width: 42px; height: 40px; }
+  #qty { height: 38px; width: 76px; }
+  .figure { margin: 1px 0 5px; }
+  .figure strong { font-size: 31px; }
+  .tabs { min-height: 50px; gap: 21px; }
+  .pane { min-height: auto; padding-block: 15px; }
+  .pane input:not([type=checkbox]), .pane select { font-size: 16px; }
+  .formgrid, .formgrid + .formgrid { gap: 12px; }
+  .formgrid + .formgrid { margin-top: 12px; }
+  .formgrid label { min-width: 0; }
+  .formgrid .input { margin-top: 5px; }
+  #checks { padding-top: 10px; gap: 4px 12px; }
+  #checks .check, .line .check { min-height: 36px; font-size: 13px; }
+  .costactions { gap: 8px; }
+  .costactions label { min-height: 40px; }
+  .details, .tiers { padding-block: 15px; }
+  #breakdown .line { min-height: 32px; }
+  #breakdown b { text-align: right; }
+  #breakdown span { flex-shrink: 0; }
+  #stripe { margin-block: 13px; }
+  .tiers table { margin-top: 5px; }
+  .tiers th, .tiers td { padding-inline: 8px; }
+  .tiers tr[data-q] { height: 44px; }
+  footer { padding-block: 15px 22px; }
+  footer span:last-child { white-space: nowrap; }
+  #toast { bottom: 18px; max-width: calc(100% - 28px); padding: 12px 17px; }
+  #modal {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overscroll-behavior: contain;
+    padding: 0 var(--pad);
+  }
+  #modal > .line {
+    position: sticky; top: 0; z-index: 2;
+    padding-block: 11px 8px; background: #fff;
+    border-bottom: 1px solid var(--border);
+  }
+  #modal #modalTitle { font-size: 17px; white-space: normal; }
+  #modal #close { margin-right: -8px; width: 40px; height: 40px; flex: none; }
+  #modalContent { margin-block: 14px 17px; }
+  #modalContent .item button:first-child { min-width: 0; }
+  #modalContent button.subtle { min-width: 44px; min-height: 42px; }
+  #modalContent label.check { min-height: 38px; margin-block: 5px; }
+  #modalActions:not(:empty) {
+    position: sticky; bottom: 0; z-index: 2; gap: 8px; flex-wrap: wrap;
+    padding-block: 11px 14px; background: #fff;
+    border-top: 1px solid var(--border);
+  }
+  #modalActions button { min-height: 43px; height: auto; padding: 9px 14px; white-space: normal; }
+}
+
+@media screen and (max-width: 600px) {
+  :root { --pad: 14px; --gap: 12px; }
+  .wrap { width: calc(100% - 24px); }
+  nav.wrap { gap: 9px; }
+  nav .actions { gap: 3px; }
+  nav .actions .ic { display: block; }
+  .navs { gap: 2px; }
+  .navs button { font-size: 13px; }
+  #settings { font-size: 0; gap: 0; width: 40px; padding: 0; }
+  #settings svg { width: 20px; height: 20px; }
+  #create { gap: 4px; padding: 0 9px; border-radius: 9px; }
+  .top { gap: 7px; flex-wrap: wrap; padding-block: 10px 12px; }
+  .top .project { flex: 1 1 240px; justify-content: space-between; }
+  .top .actions { flex: 1 0 auto; justify-content: flex-end; }
+  .top .actions button { flex: 1; height: 42px; }
+  #nameBtn { gap: 7px; font-size: 19px; }
+  .bar { gap: 7px; }
+  .bar button { padding-inline: 9px; gap: 5px; }
+  .bar #filename { display: none; }
+  #stage { min-height: clamp(206px, 58vw, 300px); }
+  #zoom, #original { bottom: 8px; }
+  #zoom { right: 8px; }
+  #original { left: 8px; }
+  .empty { padding: 12px; white-space: normal; }
+  .empty strong { font-size: 16px; }
+  .status { gap: 6px; }
+  .summary { display: block; }
+  .quantity { flex-direction: row; align-items: center; justify-content: space-between; padding-block: 9px; }
+  .tabs { justify-content: space-between; gap: 5px; padding-inline: 11px; }
+  .tabs button { font-size: 13px; }
+  #formula { font-size: 12px; margin: 0; gap: 3px; }
+  .costactions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .costactions .check { grid-column: 1/-1; }
+  .costactions button { min-height: 42px; }
+  .tiers { overflow-x: auto; }
+  .tiers th, .tiers td { padding: 7px 5px; white-space: nowrap; }
+  .tiers th { font-size: 11px; }
+  .tiers td { font-size: 13px; }
+  footer { flex-wrap: wrap; gap: 5px; }
+}
+
+@media screen and (max-width: 455px) {
+  #editorNav { display: none; }
+  nav .navs { margin-left: auto; }
+  nav .right { margin-left: 0; }
+  #historyBtn { color: var(--ink); }
+  .top .project, .top .actions { flex-basis: 100%; }
+  .top .actions #pdf { flex: 1.35; }
+}
+@media screen and (max-width: 390px) {
+  :root { --pad: 12px; }
+  nav.wrap { gap: 4px; }
+  .brand { font-size: 18px; gap: 4px; }
+  .bar .ic { display: none; }
+  .tabs button { font-size: 12px; }
+  .tiers td { font-size: 12px; }
+  #formula svg { display: none; }
+}
+@media screen and (max-width: 350px) {
+  .wrap { width: calc(100% - 16px); }
+  .bar button { font-size: 12px; padding: 0 7px; }
+  .tabs { padding-inline: 6px; }
+  .formgrid, .formgrid + .formgrid { column-gap: 8px; }
+  #zoom button { padding-inline: 2px; }
+  body.android #zoom button { min-width: 35px; }
+}
+@media screen and (max-height: 520px) {
+  header { position: static; }
+  #modal > .line, #modalActions:not(:empty) { position: static; }
+}

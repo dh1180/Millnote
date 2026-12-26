@@ -1,0 +1,45 @@
+#batch{background:white;border:1px solid var(--border);border-radius:14px;margin-bottom:var(--gap);padding:14px var(--pad) 13px}
+.jobHeader,.jobBottom,#drawings,.drawing{display:flex;align-items:center;gap:8px}
+.jobHeader,.jobBottom{justify-content:space-between;flex-wrap:wrap}
+#count{font-size:14px;color:var(--blue);margin-left:4px}
+.jobHeader button{height:33px;padding:0 12px}
+#drawings{position:relative;overflow:auto;scrollbar-width:thin;padding:10px 0}
+.drawing{border:1px solid var(--border);border-radius:10px;flex:none;background:#fafbfd;gap:0}
+.drawing.selected{background:#edf4ff;border-color:#4876e3}
+.drawing button{padding:0 10px;border:none;height:58px;gap:10px;background:transparent}
+.drawing [data-show]{text-align:left;justify-content:flex-start}
+.drawing [data-show]>span:first-child{font-size:12px;font-weight:700;color:#6c7e96}
+.drawing strong,.drawing small{display:block;min-width:125px;max-width:216px;overflow:hidden;text-overflow:ellipsis}
+.drawing small{font-size:12px;color:#64758f;font-weight:500}
+.drawing.selected strong,.drawing.selected [data-show]>span:first-child{color:#194ebc}
+.drawing [data-drop]{color:#738097}
+.drawing [data-drop]:hover{background:#fcefee;color:#b0342b}
+.jobBottom{font-size:13px;color:#576983}
+.jobBottom b,.detailRow strong{color:#215ad6;font-size:17px}
+#modalContent .detailRow{position:relative;width:100%;margin:8px 0}
+#modalContent .detailRow strong{font-size:15px}
+#modalContent .item button:first-child{min-width:0;overflow-wrap:anywhere}
+@media screen and (max-width:600px){
+ #batch{padding:11px 12px}
+ .jobHeader h2{font-size:14px}
+ #count{font-size:13px;margin-left:0}
+ .jobHeader .actions{gap:5px}
+ .jobHeader button{font-size:12px;gap:3px;padding:0 8px}
+ .jobHeader button svg{display:none}
+ .drawing strong,.drawing small{max-width:156px}
+ .drawing [data-drop]{padding-inline:12px}
+ .jobBottom{font-size:12px;gap:2px}
+ .jobBottom b{display:block;text-align:right;flex:1 0 100%;font-size:18px}
+ #drawings{padding:8px 0}
+ #modalActions{flex-wrap:wrap}
+}
+@media print{
+ #print:has(.printSheet){padding:0}
+ #print .printSheet{padding:15mm 13mm}
+ #print .printSheet+.printSheet{break-before:page}
+ #print .printSheet table{width:100%;margin-top:18px;font-size:11px;table-layout:auto}
+ #print .printSheet :is(td,th){white-space:normal;overflow-wrap:anywhere;padding:10px 4px;text-align:right;font-size:11px}
+ #print .printSheet :is(td,th):first-child{text-align:left;width:31%}
+ #print .printSheet tr{break-inside:avoid}
+ #print .bill{margin-top:20px;text-align:right;break-inside:avoid}
+}
