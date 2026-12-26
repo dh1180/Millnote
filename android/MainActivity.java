@@ -5,10 +5,12 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +20,7 @@ import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -40,6 +43,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -57,21 +61,32 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /** Standalone Android shell. Only the bundled, self-contained document has a bridge. */
 public final class MainActivity extends Activity {
     private static final String PAGE = "file:///android_asset/index.html";
     private static final String KEY_ALIAS = "millnote-openrouter-v1";
     private static final String DEFAULT_MODEL = "google/gemini-4-neon";
-    private static final int PICK = 41;
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final int PICK = 41, CREATE_DWG = 42;
+    private static final int MAX_DOCUMENT_BYTES = 12 * 1024 * 1024;
+    private static final int MAX_RENDER_BYTES = 3500000;
+    // Close the renderer on its owning thread, including when the Activity is
+    // destroyed while a page is being rasterized.
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task ->
+        new Thread(() -> {
+            try { task.run(); } finally { closePdfImport(); }
+        }, "Millnote-worker"));
     private WebView web;
     private ValueCallback<Uri[]> picker;
+    private String exportingQuote;
+    private int exportRequest;
     private File quotes;
     private SharedPreferences settings;
     // Accessed only on the worker thread.
     private String token = "", model = DEFAULT_MODEL;
     private boolean remembered;
+    private PdfRenderer importPdf;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -134,10 +149,10 @@ public final class MainActivity extends Activity {
                 picker = callback;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
-                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
-                intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{
-                    "image/png", "image/jpeg", "image/webp", "image/bmp","image/x-ms-bmp"});
+                // Many providers mark DWGs as generic binary or vendor-specific.
+                // Filter the selected content URIs after picking instead.
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(intent,PICK); }
                 catch (RuntimeException e) {
                     picker=null; callback.onReceiveValue(null);
@@ -152,24 +167,60 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request,int code,Intent data) {
         super.onActivityResult(request,code,data);
+        if (request==CREATE_DWG) {
+            if (exportingQuote==null) return;
+            String quoteId=exportingQuote;
+            int id=exportRequest;
+            exportingQuote=null;
+            if (code!=RESULT_OK) { reply(id,false,null); return; }
+            Uri destination=data==null?null:data.getData();
+            if (destination==null || !"content".equals(destination.getScheme()) ||
+                destination.getAuthority()==null) {
+                reply(id,null,"파일 앱에서 DWG 저장 위치를 다시 선택하세요.");
+                return;
+            }
+            worker.execute(() -> writeCadExport(id,quoteId,destination));
+            return;
+        }
         if (request!=PICK || picker==null) return;
         ValueCallback<Uri[]> cb=picker;
         picker=null;
-        ArrayList<Uri> selected = new ArrayList<>();
+        ArrayList<Uri> candidates = new ArrayList<>();
         if (code==RESULT_OK && data!=null) {
             ClipData items=data.getClipData();
             int count=items==null?1:items.getItemCount();
             for (int i=0;i<count;i++) {
                 Uri uri=items==null?data.getData():items.getItemAt(i).getUri();
                 if (uri==null || !"content".equals(uri.getScheme())) continue;
-                try {
-                    String mime=getContentResolver().getType(uri);
-                    if (mime!=null && mime.startsWith("image/") && !selected.contains(uri))
-                        selected.add(uri);
-                } catch (RuntimeException ignored) {}
+                if (!candidates.contains(uri)) candidates.add(uri);
             }
         }
-        cb.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));
+        if (candidates.isEmpty()) { cb.onReceiveValue(null); return; }
+        worker.execute(() -> {
+            ArrayList<Uri> selected = new ArrayList<>();
+            for (Uri uri:candidates) if (isDrawing(uri)) selected.add(uri);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (selected.size()!=candidates.size())
+                    Toast.makeText(this,"이미지, PDF, DWG 이외의 파일은 제외했습니다.",Toast.LENGTH_LONG).show();
+                cb.onReceiveValue(selected.isEmpty()?null:selected.toArray(new Uri[0]));
+            });
+        });
+    }
+
+    private boolean isDrawing(Uri uri) {
+        try {
+            String mime=getContentResolver().getType(uri);
+            if (mime!=null && mime.toLowerCase(Locale.ROOT).matches(
+                "image/(png|jpeg|webp|bmp|x-ms-bmp)|application/(x-)?pdf|[^/]+/(x-|vnd[.])?(autocad[.])?dwg"))
+                return true;
+        } catch (RuntimeException ignored) {}
+        String name=uri.getLastPathSegment();
+        try (Cursor rows=getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
+            if (rows!=null && rows.moveToFirst() && !rows.isNull(0)) name=rows.getString(0);
+        } catch (RuntimeException ignored) {}
+        return name!=null && name.toLowerCase(Locale.ROOT).matches(".*[.](png|jpe?g|webp|bmp|pdf|dwg)");
     }
 
     @Override public void onBackPressed() {
@@ -198,27 +249,34 @@ public final class MainActivity extends Activity {
 
     public final class Bridge {
         @JavascriptInterface public void postMessage(final String message) {
-            if (worker.isShutdown()) return;
-            worker.execute(() -> {
-                int number=0;
-                String action="";
-                try {
-                    JSONObject request=new JSONObject(message);
-                    number=request.getInt("id");
-                    action=request.getString("action");
-                    final int id=number;
-                    if ("pdf".equals(action)) {
-                        runOnUiThread(()->print(id));
-                        return;
-                    }
-                    reply(id,dispatch(action,request.getJSONObject("args")),null);
-                } catch (Notice e) {reply(number,null,e.getMessage());}
-                catch (Exception e) {
-                    reply(number,null,"analyze".equals(action)||"probe".equals(action)
-                        ?"OpenRouter 응답을 받지 못했습니다. 연결 상태와 모델을 확인하세요."
-                        :"작업을 완료할 수 없습니다. 입력값과 기기의 저장 공간을 확인하세요.");
+            try { worker.execute(() -> handle(message)); }
+            catch (RejectedExecutionException ignored) { /* Activity already destroyed. */ }
+        }
+        private void handle(String message) {
+            int number=0;
+            String action="";
+            try {
+                JSONObject request=new JSONObject(message);
+                number=request.getInt("id");
+                action=request.getString("action");
+                final int id=number;
+                if ("pdf".equals(action)) {
+                    runOnUiThread(()->print(id));
+                    return;
                 }
-            });
+                if ("cadExport".equals(action)) {
+                    String quoteId=request.getJSONObject("args").optString("id");
+                    savedCad(quoteId);
+                    runOnUiThread(()->chooseCadDestination(id,quoteId));
+                    return;
+                }
+                reply(id,dispatch(action,request.getJSONObject("args")),null);
+            } catch (Notice e) {reply(number,null,e.getMessage());}
+            catch (Exception e) {
+                reply(number,null,"analyze".equals(action)||"probe".equals(action)
+                    ?"OpenRouter 응답을 받지 못했습니다. 연결 상태와 모델을 확인하세요."
+                    :"작업을 완료할 수 없습니다. 입력값과 기기의 저장 공간을 확인하세요.");
+            }
         }
     }
     private void reply(int id,Object value,String error) {
@@ -267,6 +325,10 @@ public final class MainActivity extends Activity {
     private Object dispatch(String action,JSONObject args) throws Exception {
         switch (action) {
             case "status": return status();
+            case "pdfImportOpen": return openPdfImport(args.optString("data"));
+            case "pdfImportPage": return renderPdfPage(args.optInt("page",-1),args.optBoolean("preview",false));
+            case "pdfImportClose": closePdfImport(); return true;
+            case "cadAttach": return attachCad(args);
             case "forget":
                 if (!settings.edit().remove("sealed").commit()) throw new IOException();
                 token=""; remembered=false;
@@ -324,10 +386,190 @@ public final class MainActivity extends Activity {
                 if (!id.matches("[a-f0-9]{32}")) throw new Notice("기록 ID가 올바르지 않습니다.");
                 File file=new File(quotes,id+".json");
                 if ("get".equals(action)) return loadJSON(file);
+                Files.deleteIfExists(new File(quotes,id+".cad.part").toPath());
+                Files.deleteIfExists(new File(quotes,id+".cad").toPath());
                 Files.deleteIfExists(file.toPath());
                 Files.deleteIfExists(new File(quotes,id+".meta").toPath());
                 return true;
             default: throw new Notice("지원하지 않는 기능입니다.");
+        }
+    }
+
+    private File cadPath(String id) throws Exception {
+        if (!id.matches("[a-f0-9]{32}")) throw new Notice("보관함 ID가 올바르지 않습니다.");
+        File meta=new File(quotes,id+".meta");
+        if (!meta.isFile() || !new File(quotes,id+".json").isFile() || !id.equals(loadJSON(meta).optString("id")))
+            throw new Notice("보관함에 저장된 견적을 찾지 못했습니다.");
+        return new File(quotes,id+".cad");
+    }
+
+    private static void checkCad(File file) throws IOException,Notice {
+        if (!file.isFile() || file.length()<6 || file.length()>MAX_DOCUMENT_BYTES)
+            throw new Notice("저장된 DWG 원본이 없거나 파일 크기가 올바르지 않습니다.");
+        byte[] signature=new byte[6];
+        try (DataInputStream in=new DataInputStream(Files.newInputStream(file.toPath()))) {
+            in.readFully(signature);
+        }
+        if (!new String(signature,StandardCharsets.US_ASCII).matches("AC10[0-9]{2}"))
+            throw new Notice("DWG 파일의 형식을 확인하세요.");
+    }
+
+    private File savedCad(String quoteId) throws Exception {
+        File file=cadPath(quoteId);
+        checkCad(file);
+        return file;
+    }
+
+    private boolean attachCad(JSONObject args) throws Exception {
+        File target=cadPath(args.optString("id"));
+        if (target.exists()) throw new Notice("이 견적에는 이미 DWG 원본이 있습니다.");
+        String sourceId=args.optString("fromId",""),encoded=args.optString("data","");
+        if (sourceId.isEmpty()==encoded.isEmpty()) throw new Notice("첨부할 DWG 원본을 확인하세요.");
+        File source=sourceId.isEmpty()?null:savedCad(sourceId);
+        if (encoded.length()>4*(MAX_DOCUMENT_BYTES/3))
+            throw new Notice("DWG는 파일당 12MB까지 보관할 수 있습니다.");
+        File temp=new File(quotes,target.getName()+".part");
+        try {
+            try (OutputStream out=Files.newOutputStream(temp.toPath())) {
+                if (source==null) decodeDocument(encoded,out);
+                else Files.copy(source.toPath(),out);
+            }
+            checkCad(temp);
+            Files.move(temp.toPath(),target.toPath());
+            return true;
+        } finally { temp.delete(); }
+    }
+
+    private void chooseCadDestination(int id,String quoteId) {
+        if (isFinishing() || isDestroyed()) return;
+        if (exportingQuote!=null) { reply(id,null,"진행 중인 DWG 내보내기를 먼저 마치세요."); return; }
+        String stamp=new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date());
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/vnd.dwg")
+            .putExtra(Intent.EXTRA_TITLE,"Millnote_"+stamp+".dwg");
+        exportRequest=id;
+        exportingQuote=quoteId;
+        try { startActivityForResult(intent,CREATE_DWG); }
+        catch (RuntimeException e) {
+            exportingQuote=null;
+            reply(id,null,"DWG 저장 위치를 선택할 파일 앱을 열지 못했습니다.");
+        }
+    }
+
+    private void writeCadExport(int id,String quoteId,Uri destination) {
+        try {
+            // Recheck the record after returning from the system document picker.
+            File source=savedCad(quoteId);
+            try (OutputStream out=getContentResolver().openOutputStream(destination,"w")) {
+                if (out==null) throw new IOException();
+                Files.copy(source.toPath(),out);
+            }
+            reply(id,true,null);
+        } catch (Notice e) { reply(id,null,e.getMessage()); }
+        catch (Exception e) { reply(id,null,"DWG를 저장할 수 없습니다. 저장 위치와 남은 용량을 확인하세요."); }
+    }
+
+    private static void decodeDocument(String data,OutputStream out) throws IOException,Notice {
+        int padding=data.indexOf('=');
+        if (data.length()%4!=0 || (padding>=0 && padding<data.length()-2))
+            throw new Notice("도면 파일의 인코딩이 올바르지 않습니다.");
+        java.util.Base64.Decoder decoder=java.util.Base64.getDecoder();
+        try {
+            for (int pos=0;pos<data.length();pos+=65536) {
+                String slice=data.substring(pos,Math.min(pos+65536,data.length()));
+                out.write(decoder.decode(slice));
+            }
+        } catch (IllegalArgumentException e) { throw new Notice("도면 파일을 다시 선택하세요."); }
+    }
+
+    private void closePdfImport() {
+        if (importPdf==null) return;
+        try { importPdf.close(); } finally { importPdf=null; }
+    }
+
+    private JSONObject openPdfImport(String data) throws Notice {
+        closePdfImport();
+        if (data.isEmpty()) throw new Notice("빈 PDF 파일입니다.");
+        if (data.length()>4*(MAX_DOCUMENT_BYTES/3))
+            throw new Notice("PDF는 파일당 12MB까지 열 수 있습니다. 필요한 페이지만 분리해 주세요.");
+        File temp=null;
+        ParcelFileDescriptor fd=null;
+        boolean ready=false;
+        try {
+            temp=File.createTempFile("millnote-", ".pdf",getCacheDir());
+            try (OutputStream out=Files.newOutputStream(temp.toPath())) {
+                fd=ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY);
+                // A seekable descriptor is required by PdfRenderer. Unlink the
+                // private file before writing so a crash cannot leave a PDF behind.
+                Files.delete(temp.toPath());
+                temp=null;
+                decodeDocument(data,out);
+            }
+            importPdf=new PdfRenderer(fd);
+            fd=null; // Owned by PdfRenderer from this point.
+            int pages=importPdf.getPageCount();
+            if (pages<1) throw new Notice("페이지가 없는 PDF입니다.");
+            JSONObject response=new JSONObject().put("pages",pages);
+            ready=true;
+            return response;
+        } catch (Notice e) { throw e; }
+        catch (SecurityException e) {
+            throw new Notice("보호된 PDF를 열 수 없습니다. 암호가 없는 PDF를 선택하세요.");
+        } catch (OutOfMemoryError e) {
+            throw new Notice("메모리가 부족합니다. PDF를 여러 파일로 나눠 주세요.");
+        } catch (Exception e) {
+            throw new Notice("PDF를 열 수 없습니다. 손상·암호 설정과 기기 저장 공간을 확인하세요.");
+        } finally {
+            if (!ready) closePdfImport();
+            if (fd!=null) try { fd.close(); } catch (IOException ignored) {}
+            if (temp!=null) temp.delete();
+        }
+    }
+
+    // Discard bytes beyond the bridge budget without buffering full-size scans.
+    private static final class PreviewBuffer extends ByteArrayOutputStream {
+        boolean overflow;
+        @Override public void write(byte[] data,int off,int len) {
+            if (overflow || len>MAX_RENDER_BYTES-count) { overflow=true; return; }
+            super.write(data,off,len);
+        }
+        @Override public void write(int b) {
+            if (overflow || count==MAX_RENDER_BYTES) { overflow=true; return; }
+            super.write(b);
+        }
+        String encode(Bitmap bitmap,Bitmap.CompressFormat format,int quality) {
+            reset();
+            overflow=false;
+            if (!bitmap.compress(format,quality,this) || overflow || count==0) return null;
+            String prefix=format==Bitmap.CompressFormat.PNG?"data:image/png;base64,":"data:image/jpeg;base64,";
+            return prefix+Base64.encodeToString(buf,0,count,Base64.NO_WRAP);
+        }
+    }
+
+    private JSONObject renderPdfPage(int index,boolean preview) throws Notice {
+        if (importPdf==null) throw new Notice("먼저 PDF를 다시 선택하세요.");
+        if (index<0 || index>=importPdf.getPageCount()) throw new Notice("페이지 번호를 확인하세요.");
+        Bitmap bitmap=null;
+        try (PdfRenderer.Page page=importPdf.openPage(index)) {
+            int w=page.getWidth(),h=page.getHeight();
+            if (w<=0 || h<=0) throw new IOException();
+            double scale=(preview?650.0:2300.0)/Math.max(w,h);
+            int width=Math.max(1,(int)Math.round(w*scale)),height=Math.max(1,(int)Math.round(h*scale));
+            bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            bitmap.eraseColor(Color.WHITE);
+            page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            PreviewBuffer sink=new PreviewBuffer();
+            String image=sink.encode(bitmap,Bitmap.CompressFormat.PNG,100);
+            if (image==null) image=sink.encode(bitmap,Bitmap.CompressFormat.JPEG,93);
+            if (image==null) image=sink.encode(bitmap,Bitmap.CompressFormat.JPEG,80);
+            if (image==null) throw new IOException();
+            return new JSONObject().put("image",image);
+        } catch (OutOfMemoryError e) {
+            throw new Notice("페이지를 그릴 메모리가 부족합니다. PDF를 분리하거나 해상도를 낮춰 주세요.");
+        } catch (Exception e) {
+            throw new Notice("PDF "+(index+1)+"페이지를 읽지 못했습니다. 이미지로 변환해서 다시 시도하세요.");
+        } finally {
+            if (bitmap!=null) bitmap.recycle();
         }
     }
 

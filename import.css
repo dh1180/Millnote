@@ -1,0 +1,25 @@
+#cadTools{padding:9px var(--pad);background:#f2f7ff;border-top:1px solid #e1e9f6}
+#cadTools>div,#modalContent .pageSelection>div,.pdfNav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#cadInfo,.pageSelection b{margin-right:auto;color:#234778;font-size:13px;overflow-wrap:anywhere}
+#cadTools .actions{gap:6px;flex-wrap:wrap}
+#cadTools button,.pageSelection button{height:32px;padding:0 10px;font-size:12px}
+#cadWarn{display:block;color:#516784;line-height:1.5;margin-top:4px}
+#noThumb{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#526785;gap:6px;padding:14px;font-size:13px;word-break:keep-all;background:#f9fbfe}
+#noThumb b{font-size:16px;color:#243956}
+#busy{padding:16px;overflow-wrap:anywhere;text-align:center}
+#busy:before{flex-shrink:0}
+.pageName{font-size:14px;font-weight:600;color:#355587;overflow-wrap:anywhere}
+.pdfFrame{display:grid;place-items:center;height:clamp(140px,30vh,275px);width:100%;background:#edf1f6;border-radius:9px;margin:10px 0;overflow:hidden;position:relative}
+#pdfThumb{width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+#pdfHint{font-size:13px;color:#536983}
+.pdfNav{justify-content:center;color:var(--muted);font-size:14px;margin:12px 0}
+.pdfNav button{width:38px;height:36px;font-size:22px;font-weight:400;line-height:1}
+#modalContent .pdfNav #pdfCursor{margin:0;width:68px;text-align:center;appearance:textfield}
+#pdfCursor::-webkit-inner-spin-button{appearance:none}
+#modalContent .pageSelection{padding-top:12px;border-top:1px solid var(--border)}
+#modalContent .pageSelection small{display:block;margin-top:6px}
+@media screen and (max-width:600px){
+ #cadTools button,.pageSelection button{min-height:36px;padding:7px 9px}
+ #modalContent .pageSelection>div{gap:5px}
+ #modalContent .pdfNav button{min-height:40px}
+}

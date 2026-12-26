@@ -1,7 +1,8 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Millnote</title><style>@@styles.css@@
 @@mobile.css@@
-@@batch.css@@</style></head><body>
+@@batch.css@@
+@@import.css@@</style></head><body>
 <header><nav class="wrap"><div class="brand"><svg viewBox="0 0 36 36" width="34" height="34"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
 <div class="navs"><button id="editorNav" class="active" data-ic="edit">견적 작성</button><button id="historyBtn" data-ic="archive">보관함</button></div>
 <div class="right actions"><button class="subtle" id="settings" aria-label="설정" title="설정" data-ic="gear">설정</button><span class="vr"></span><button id="create" data-ic="plus">새 견적</button></div></nav></header>
@@ -17,9 +18,12 @@
 <div class="grid"><div class="stack">
 <section class="viewer"><div class="bar"><h2>도면 미리보기</h2><span id="filename"></span>
 <div class="actions right"><button id="upload" data-ic="upload">도면 추가</button><button id="vision" class="soft" data-ic="star">AI 분석</button></div>
-<input id="file" multiple type="file" hidden accept="image/png,image/jpeg,image/webp,image/bmp"></div>
+<input id="file" multiple type="file" hidden accept=".pdf,.dwg,image/png,image/jpeg,image/webp,image/bmp"></div>
+<input type="file" hidden id="companion" accept=".pdf,image/png,image/jpeg,image/webp,image/bmp">
+<div id="cadTools" hidden><div><b id="cadInfo"></b><div class="actions"><button id="cadLink" class="soft">PDF·이미지 연결</button><button id="cadExport">원본 저장</button></div></div><small id="cadWarn"></small></div>
 <div id="stage"><div id="art"><div id="diagram">@@diagram.svg@@</div><img id="image" alt="가공 도면" draggable="false" hidden></div>
-<button class="empty" id="empty" hidden><i data-ic="upload"></i><strong>도면 이미지를 한 번에 여러 장 선택하세요</strong><span>클릭해서 선택하거나 Ctrl + V로 붙여넣기</span><small>PNG · JPG · WEBP · BMP &nbsp; | &nbsp; 최대 20 MB</small></button>
+<button class="empty" id="empty" hidden><i data-ic="upload"></i><strong>이미지 · PDF · DWG 도면 추가</strong><span>클릭해서 선택하거나 Ctrl + V로 붙여넣기</span><small id="fileLimit"></small></button>
+<div id="noThumb" hidden><b>DWG 미리보기가 없습니다</b><span>품목에 원본을 첨부했어요. PDF나 이미지를 연결하거나<br>아래에 가공 사양을 입력하세요.</span></div>
 <div id="zoom"><button id="minus" title="축소" data-ic="minus"></button><button id="fit" title="원래 배율">100%</button><button id="plus" title="확대" data-ic="plus"></button><span class="vr"></span><button id="full" title="확대 보기" data-ic="expand"></button></div>
 <button id="original">원본 보기</button><div id="busy" hidden></div>
 </div>
@@ -39,10 +43,10 @@
 <section class="details"><div class="line"><h2>견적 내역</h2><span id="duration"></span></div><div id="stripe"></div><div id="breakdown"></div></section>
 <section class="tiers"><div class="line"><h2>수량별 단가 비교</h2><label class="check" title="시장 가격 범위가 아닌 계산 단가의 단순 변동 가정입니다."><input type="checkbox" id="range">±20% 가정</label></div><table><thead><tr><th>수량</th><th id="unitHead">단가 (VAT 별도)</th><th>공급가액</th></tr></thead><tbody id="tierRows"></tbody></table></section>
 </div></div>
-<footer><span>3축 MCT 기준 추정 견적입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.2</span></footer></main>
+<footer><span>3축 MCT 기준 추정 견적입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.3</span></footer></main>
 <div id="drag" hidden>도면을 놓아 추가하세요</div><div id="toast" role="status" hidden></div>
 <dialog id="modal"><div class="line"><h2 id="modalTitle"></h2><button id="close" data-ic="x" title="닫기"></button></div><div id="modalContent"></div><div id="modalActions" class="actions"></div></dialog>
 <div id="print"></div>
 <script>const examples=['','data:image/png;base64,@@drawing.png@@','data:image/png;base64,@@block.png@@'];</script>
-<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@app.js@@</script><script>@@batch.js@@</script></body></html>
+<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@batch.js@@</script></body></html>
 

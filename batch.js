@@ -7,6 +7,7 @@ function makeJob(item={}){
   status:android?'도면을 선택해 AI로 분석하거나 가공 사양을 입력하세요.':'이미지를 불러오면 이 PC에서 문자를 인식합니다.',...item};
  job.spec={...base,...item.spec};
  if(item.id&&!Object.hasOwn(item.spec||{},'floorSetup'))job.spec.floorSetup=false;
+ if(item.id&&job.cad)job.cadId=item.id;
  delete job.id;delete job.date;delete job.groupId;delete job.groupIndex;
  return job;
 }
@@ -65,18 +66,20 @@ $('drawings').onclick=e=>{
  const btn=e.target.closest('button');if(!btn||busy)return;
  if(btn.hasAttribute('data-drop'))dropJob(+btn.dataset.drop);else focusJob(+btn.dataset.show)
 };
-async function importOne(file){
- if(!/^image\/(png|jpeg|webp|bmp|x-ms-bmp)$/i.test(file.type))throw Error('지원하지 않는 파일 형식');
- if(file.size>20*1024*1024)throw Error('20 MB 초과');
- const image=await normalize(await rawData(file));
- const item=makeJob({image,filename:file.name,name:file.name.replace(/\.[^.]+$/,'').slice(0,50)||'새 견적'});
+async function inspectImage(part,reference=true){
+ const {image,filename}=part,item=makeJob(part);
+ if(!image){
+  item.status='DWG 첨부 완료 · 직접 입력하거나 도면을 연결하세요.';
+  item.note='DWG 미리보기가 없습니다. 원본에서 사양을 확인하세요.';
+  return item
+ }
  try{
   const result=await call('ocr',{image});
-  if(result.reference){
+  if(reference&&result.reference){
    const p=presets[result.reference];
-   return makeJob({...p,image,sample:result.reference,filename:file.name,status:'내장 예제와 일치해 저장된 예시 사양을 적용했습니다.'})
+   return makeJob({...p,image,sample:result.reference,filename,status:'내장 예제와 일치해 저장된 예시 사양을 적용했습니다.'})
   }
-  if(result.unavailable){
+  if(result.unavailable||result.reference){
    item.status='도면을 불러왔습니다. AI 분석을 선택하거나 사양을 입력하세요.';
    return item
   }
@@ -92,20 +95,30 @@ async function importOne(file){
 async function ingest(file){return importFiles([file],true)}
 async function importFiles(files,reset=false){
  if(!files.length||busy)return;
+ $('toast').hidden=true;
  // A clean starter example is never part of a newly imported quotation.
- const keep=reset||(jobs.length===1&&!dirty&&(state.starter||(!state.image&&!current)))?[]:jobs.slice();
+ const keep=reset||(jobs.length===1&&!dirty&&(state.starter||(!state.image&&!state.cad&&!current)))?[]:jobs.slice();
  const added=[],skipped=[];
  let bytes=keep.reduce((a,j)=>a+j.image.length,0);
- for(const [i,file] of files.entries()){
-  if(keep.length+added.length>=maxJobs){skipped.push('최대 20장 · 나머지 '+(files.length-i)+'장 제외');break}
-  lock(`도면 ${i+1} / ${files.length} · ${android?'불러오는 중':'문자 인식 중'}`);
-  try{
-   const item=await importOne(file);
-   if(bytes+item.image.length>imageBudget)throw Error('도면 용량 한도 초과 · 해상도를 낮춰 주세요.');
-   bytes+=item.image.length;added.push(item)
-  }catch(e){skipped.push(file.name+' · '+e.message)}
- }
- lock('');
+ try{
+  for(const [i,file] of files.entries()){
+   const limit=maxJobs-keep.length-added.length;
+   if(!limit){skipped.push('최대 20장 · 나머지 파일 '+(files.length-i)+'개 제외');break}
+   lock(`파일 ${i+1} / ${files.length} · 불러오는 중`);
+   try{
+    await readDrawing(file,limit,false,async part=>{
+     if(bytes+part.image.length>imageBudget)throw Error('도면 용량 한도 초과 · 해상도를 낮춰 주세요.');
+     if(!android&&part.image)lock(`${part.filename} · 문자 인식 중`);
+     const item=await inspectImage(part,!part.cad&&!part.sourcePage);
+     if(item.cad&&item.image){
+      item.note='DWG의 축소 미리보기입니다. 원본의 기입 치수와 대조한 후 견적을 확정하세요.';
+      item.status='DWG 미리보기 · '+item.status
+     }
+     bytes+=item.image.length;added.push(item)
+    },skipped)
+   }catch(e){skipped.push(file.name+' · '+e.message)}
+  }
+ }finally{lock('')}
  if(added.length){
   jobs=[...keep,...added];dirty=true;focusJob(keep.length)
  }
@@ -124,7 +137,7 @@ async function batchVision(){
  if(busy)return;
  config=await call('status');if(!config.ready)return settings('batch');
  const choices=jobs.map((j,i)=>j.image?`<label class="check"><input type="checkbox" data-vision="${i}" checked>${i+1}. ${esc(j.filename||j.name)}</label>`:'').join('');
- dialog('도면 일괄 분석',`<p>${esc(config.model)} · 품목당 한 번씩 요청합니다. 선택한 이미지가 OpenRouter와 모델 제공사에 전송되며 비용이 발생할 수 있습니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
+ dialog('도면 일괄 분석',`<p>${esc(config.model)} · 미리보기가 있는 품목만 표시합니다. 품목당 한 번씩 요청합니다. 선택한 이미지가 OpenRouter와 모델 제공사에 전송되며 비용이 발생할 수 있습니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
  [cancel,['선택 도면 전송',async()=>{
   const indices=Array.from(document.querySelectorAll('[data-vision]:checked'),el=>+el.dataset.vision);
   if(!indices.length)throw Error('분석할 도면을 선택하세요.');
@@ -173,9 +186,12 @@ $('save').onclick=async()=>{
  lock('저장 중');
  try{
   for(const [i,j] of jobs.entries()){
-   const item={...j,starter:false,groupId,groupIndex:i,summary:summary(j.spec)+' · '+num(j.spec.qty)+'개 · '+won(t.rows[i].total)};
-   ids.push(await call('save',{item}))
+   const {cadFile,cadId,...fields}=j;
+   const item={...fields,starter:false,groupId,groupIndex:i,summary:summary(j.spec)+' · '+num(j.spec.qty)+'개 · '+won(t.rows[i].total)};
+   const id=await call('save',{item});ids.push(id);
+   if(j.cad)await saveDrawing(j,id)
   }
+  jobs.forEach((j,i)=>{if(j.cad)j.cadId=ids[i]});showCad();
   state.starter=false;dirty=false;toast('보관함에 '+jobs.length+'개 품목을 저장했습니다.')
  }catch(e){
   const rollback=await Promise.allSettled(ids.map(id=>call('delete',{id})));
@@ -206,8 +222,17 @@ async function history(){
   `<div class="item"><button id="open${i}">${esc(it.name)}${rest.length?' 외 '+rest.length+'건':''}<small>${rest.length?'도면 '+(rest.length+1)+'장 · 통합 견적':esc(it.summary)}<br>${esc(it.date)}</small></button><button class="subtle danger" id="remove${i}">삭제</button></div>`).join(''):'<p>저장한 견적이 없습니다. 견적 작성 후 저장을 눌러 주세요.</p>');
  groups.forEach((group,i)=>{
   $('open'+i).onclick=()=>replace(()=>restore(group));
-  $('remove'+i).onclick=()=>dialog('보관함에서 삭제할까요?',`<p>${esc(group[0].name)} · ${esc(group[0].date)}<br>품목 ${group.length}건과 첨부 이미지가 삭제됩니다. 복구할 수 없습니다.</p>`,[['취소',history],['삭제',async()=>{
-   for(const {id} of group)await call('delete',{id});await history()
+  $('remove'+i).onclick=()=>dialog('보관함에서 삭제할까요?',`<p>${esc(group[0].name)} · ${esc(group[0].date)}<br>품목 ${group.length}건과 첨부 이미지 및 DWG 원본이 삭제됩니다. 복구할 수 없습니다.</p>`,[['취소',history],['삭제',async()=>{
+   for(const {id} of group){
+    await call('delete',{id});
+    for(const job of jobs)if(job.cadId===id){
+     delete job.cadId;
+     if(!job.cadFile){
+      delete job.cad;job.status='보관한 DWG 원본이 삭제되어 사양과 미리보기만 남았습니다.'
+     }
+    }
+   }
+   stage(false);await history()
   },'danger']])
  })
 }

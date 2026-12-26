@@ -100,6 +100,72 @@ const status=await call('status');assert(!status.ready,'clean config');
  await call('pdf',{test:'multi'});$('print').replaceChildren();
  load({spec:presets[1].spec});await importFiles([file(2)]);
  assert(jobs.length===2&&totals().total===540909,'retain a manual item on append');
+ const un64=data=>Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+ const pdfOne=new File([un64(await call('pdfFixture'))],'예제.PDF',{type:'application/octet-stream'});
+ const pdfMany=new File([un64(await call('pdfFixture',{test:'multi'}))],'묶음.pdf',{type:'application/pdf'});
+ function cadFixture(png){
+  const signature=Uint8Array.from('1f256d07d43628289d57ca3f9d44102b'.match(/../g),v=>parseInt(v,16));
+  const buffer=new Uint8Array(110+png.length),view=new DataView(buffer.buffer);
+  buffer.set(new TextEncoder().encode('AC1032'));view.setUint32(13,64,true);buffer.set(signature,64);
+  view.setUint32(80,png.length+10,true);buffer[84]=1;buffer[85]=6;
+  view.setUint32(86,94,true);view.setUint32(90,png.length,true);
+  buffer.set(png,94);buffer.set(signature.map(x=>x^255),94+png.length);
+  return buffer
+ }
+ const cadFile=new File([cadFixture(bytes)],'테스트.DWG',{type:'application/octet-stream'});
+ const blankCad=new File([cadFixture(new Uint8Array())],'비어있음.dwg',{type:'image/vnd.dwg'});
+ const waitFor=async check=>{
+  for(let n=0;n<160;n++){
+   if(check())return;
+   await new Promise(done=>setTimeout(done,50))
+  }
+  throw Error('PDF selection timed out: '+$('modalContent').innerText)
+ };
+ assert(pageNumbers('1, 3-5, 4',5,4).join()==='0,2,3,4','ranges ignore duplicate pages');
+ let rejected=0;for(const input of ['0','3-1','2,7','1-5','1000000000000','2.1','']){
+  try{pageNumbers(input,5,4)}catch{rejected++}
+ }
+ assert(rejected===7,'invalid ranges and overflow rejected');
+ const reading=importFiles([pdfMany,file(1),cadFile,pdfOne],true);
+ await waitFor(()=>$('pdfThumb')&&!$('pdfThumb').hidden);
+ await $('pdfThumb').decode();assert(Math.max($('pdfThumb').naturalWidth,$('pdfThumb').naturalHeight)<=660,'native PDF thumbnail');
+ $('pageRange').value='1, 3';$('pageRange').oninput();
+ await call('capture',{name:'pages'});
+ document.body.classList.add('android');await call('capture',{name:'phone'});
+ assert($('modal').getBoundingClientRect().right<=document.documentElement.clientWidth&&$('modal').scrollWidth<=$('modal').clientWidth&&$('pageRange').value==='1, 3','phone PDF picker');
+ document.body.classList.remove('android');await call('capture',{name:'normal'});
+ $('pdfNext').click();await waitFor(()=>$('pdfThumb')&&!$('pdfThumb').hidden);
+ assert($('pdfCursor').value==='2'&&$('pageRange').value==='1, 3','page preview independent of selected range');
+ $('modalActions').lastChild.click();await reading;
+ assert(jobs.length===5&&jobs[0].sourcePage===1&&jobs[1].sourcePage===3&&jobs[4].sourcePage===1,'mixed import and page selection');
+ assert(jobs[0].image.startsWith('data:image/')&&jobs[0].image!==jobs[1].image,'two pages rendered independently');
+ assert(jobs[2].sample===1&&jobs[3].cad.preview&&jobs[3].image,'DWG preview and image coexist');
+ focusJob(3);await call('capture',{name:'cad'});
+ await importFiles([blankCad],true);
+ assert(jobs.length===1&&!$('noThumb').hidden&&$('vision').disabled&&!current,'no DWG preview keeps manual entry available');
+ await linkCad(new File([bytes],'ocr.png',{type:'image/png'}));
+ assert(read().length==120&&read().material==='SUS304'&&state.cad.linked==='ocr.png','companion fills empty fields from Windows OCR');
+ fill(presets[1].spec);change();const beforeLink=current.r.total;
+ await linkCad(pdfOne);
+ assert(jobs.length===1&&current.r.total===beforeLink&&state.cad.linked.includes('예제.PDF')&&state.image,'companion PDF preserves manual fields');
+ const skip=importFiles([pdfMany]);await waitFor(()=>$('pageRange'));closeDialog();await skip;
+ assert(jobs.length===1&&!busy,'skip PDF without adding a row');
+ await importFiles([new File(['damaged'],'bad.pdf'),new File(['damaged'],'bad.dwg')]);
+ assert($('modal').open&&jobs.length===1&&!busy,'bad drawings keep previous work');closeDialog();
+ const linking=linkCad(pdfMany);await waitFor(()=>$('pdfCursor'));
+ $('pdfNext').click();$('modalActions').lastChild.click();await linking;
+ assert(jobs.length===1&&state.cad.linked.includes('2쪽')&&current.r.total===beforeLink,'link selected PDF page without increasing quantity');
+ await importFiles([cadFile],true);fill(presets[1].spec);change();
+ await $('save').onclick();const savedCad=state.cadId;
+ assert(!!savedCad&&!$('cadExport').hidden,'archive CAD original');
+ load({});await restore([{id:savedCad}]);
+ assert(state.image&&state.cadId===savedCad&&!!state.cad.preview,'restore CAD and preview');
+ await $('save').onclick();const copiedCad=state.cadId;
+ await call('delete',{id:savedCad});
+ assert(copiedCad!==savedCad&&await call('cadExport',{id:copiedCad}),'saved copy retains independent original');
+ await call('delete',{id:copiedCad});
+ let gone=false;try{await call('cadExport',{id:copiedCad})}catch{gone=true}
+ assert(gone,'deleted archive unavailable');
  load({});assert(!current&&$('pdf').disabled,'no pricing invalid');
  await call('capture',{name:'empty'});
  }catch(e){results.push(e.toString(),e.stack)}
