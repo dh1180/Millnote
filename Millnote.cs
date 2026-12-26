@@ -27,7 +27,7 @@ sealed class Millnote : Form {
     bool saved;
     bool tracing, sending;
     string keyPath { get {return Path.Combine(root,"token.bin");} }
-    string modelPath { get {return Path.Combine(root,"model.txt");} }
+    string modelPath { get {return Path.Combine(root,"model-choice.txt");} }
     string quotes { get {return Path.Combine(root,"quotes");} }
     const string Reference="C04615C8A4AB25041840A4BC997AD38C4EDE405B2C629FA06286AAB9800743D4";
     [STAThread] static void Main(){
@@ -67,7 +67,13 @@ sealed class Millnote : Form {
         try{
             Directory.CreateDirectory(quotes);
             try{
+                // Keep explicit choices in the current profile. Only the old default migrates.
+                string legacy=Path.Combine(root,"model.txt");
                 if(File.Exists(modelPath)) model=Router.CheckModel(File.ReadAllText(modelPath).Trim());
+                else if(File.Exists(legacy)){
+                    string previous=Router.CheckModel(File.ReadAllText(legacy).Trim());
+                    if(previous!="google/gemini-3.5-flash") model=previous;
+                }
                 if(File.Exists(keyPath)){
                     key=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(keyPath),null,DataProtectionScope.CurrentUser));
                     saved=true;
