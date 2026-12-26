@@ -1,4 +1,4 @@
-# Millnote 1.4
+# Millnote 1.5
 
 Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적에 도면을 최대 20장까지 추가하고, 부품별 수량과 단가를 조정한 뒤 합계를 PDF로 내보낼 수 있습니다.
 
@@ -6,11 +6,13 @@ Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적�
 
 | 항목 | Windows | Android |
 |---|---|---|
-| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.4.apk` 설치 |
+| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.5.apk` 설치 |
 | 필수 구성 | .NET Framework 4.8과 [Microsoft Edge WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) | 최신 Android System WebView |
 | 도면 입력 | 파일 선택, Ctrl+O, 끌어놓기, Ctrl+V | 사진 또는 파일 선택 |
 | 사양 입력 | Windows 영어·한국어 OCR, 직접 입력, 선택적 AI 분석 | 직접 입력 또는 선택적 AI 분석 |
 | PDF 출력 | 저장 위치 선택 | 시스템 인쇄 창에서 **PDF로 저장** 선택 |
+
+**Android 기존 사용자**는 1.4를 유지한 채 1.5를 설치할 수 있습니다. 1.5는 새 앱 ID `com.millnote.vision`과 별도 서명을 사용합니다. 1.4 보관함은 자동 이전되지 않습니다. 기존 기록이 필요하면 이전 앱을 삭제하지 마세요.
 
 ## 여러 도면으로 견적 작성
 
@@ -27,21 +29,31 @@ Windows와 Android에서 3축 MCT 가공 견적을 작성합니다. 한 견적�
 - **DWG**는 파일에 포함된 PNG 또는 BMP 미리보기를 사용합니다. CAD 객체, 레이어, 모델 공간에서 정밀 치수를 읽지는 않습니다. 미리보기가 작거나 오래됐을 수 있으므로 원본과 대조하세요. 인식 가능한 미리보기가 없어도 DWG를 첨부하고 사양을 입력할 수 있습니다.
 - 같은 품목에 더 선명한 도면을 붙이려면 **PDF·이미지 연결**로 PDF 한 쪽 또는 이미지를 선택하세요. 품목 수와 입력한 사양은 유지됩니다. Windows에서는 인식한 재질과 외형 치수를 비어 있는 칸에만 채웁니다.
 - **저장**하면 DWG 원본도 기기에 보관합니다. 해당 품목의 **원본 저장**으로 다시 내보낼 수 있습니다. 견적을 삭제하면 보관함 안의 DWG 사본도 삭제됩니다. PDF는 선택한 페이지의 이미지만 보관합니다.
-- **AI 분석**을 승인하면 화면의 도면 이미지를 전송합니다. 원본 DWG 파일과 선택하지 않은 PDF 페이지를 보내지 않습니다.
+- **AI 분석**을 누르면 현재 품목의 도면 이미지를 전송합니다. 확대해도 판독 대상은 도면 전체입니다. 원본 DWG 파일과 선택하지 않은 PDF 페이지를 보내지 않습니다.
 
 **파일 제한**은 PDF와 DWG가 파일당 Windows 16 MB, Android 12 MB입니다. 이미지는 장당 20 MB, 4,800만 픽셀입니다. 앱에서 변환·인코딩한 이미지 데이터의 합계는 Android에서 3,200만 자, Windows에서 1억 자까지입니다. 원본 파일 크기의 합과 다르므로 용량을 초과하면 도면 여백을 잘라내거나 여러 견적으로 나누세요.
 
 보관함에는 도면 사본도 들어갑니다. Windows에서는 `%LOCALAPPDATA%\Millnote\quotes`에 평문으로, Android에서는 앱 전용 저장 공간에 보관합니다. 두 기기 사이에 자동으로 동기화되지는 않습니다. 내장 예제의 도면과 사양은 설명용입니다. 예제와 파일 내용이 완전히 같으면 미리 입력한 예제 사양을 불러옵니다.
 
-## OpenRouter 연결
+## 도면 확대와 이동
 
-- **설정**에서 OpenRouter API 키를 등록합니다. 기본값은 [무료 자동 선택](https://openrouter.ai/docs/guides/routing/routers/free-models-router)(`openrouter/free`)입니다. 이미지 입력과 JSON 출력을 지원하는 무료 모델을 요청마다 선택하므로 도면마다 다른 업체가 처리할 수 있습니다. 응답에 실제 모델 ID가 있으면 검토 화면에 표시합니다.
-- 이전 버전의 Gemini Neon 등 유료 모델 설정은 실행 시 무료 자동 선택으로 전환됩니다. 직접 지정하려면 **무료 모델 직접 지정**에서 `제공사/모델명:free` 형식의 지원 모델을 입력하세요. [무료 모델 목록](https://openrouter.ai/models?max_price=0)에서 이미지 입력과 JSON 출력 지원 여부를 확인하세요. 입력·출력·이미지·요청 가격의 상한을 모두 0으로 지정하며, 무료 모델을 이용할 수 없으면 유료 전환 없이 분석을 중단합니다.
-- 키는 실행 중에만 유지하거나, 보관을 선택하면 Windows DPAPI 또는 Android Keystore를 사용해 암호화합니다. 앱에서 키를 지우면 해당 기기의 저장분만 삭제됩니다.
-- 저장 후 **설정 → 연결 및 이미지 인식 테스트**를 누르면 자체 생성한 합성 이미지 1장으로 재질과 치수 3개를 점검합니다. 이때 현재 도면은 보내지 않습니다.
-- **AI 분석**으로 현재 도면을 검토합니다. 여러 장을 검토하려면 **일괄 분석**에서 원하는 도면만 골라 **선택 도면 전송**을 누르세요. 한 장씩 차례대로 전송하며, 각 결과에서 필요한 값만 적용하거나 **건너뛰기**로 다음 도면을 검토할 수 있습니다. 닫기나 취소를 누르면 남은 도면은 전송하지 않습니다. 견적 계산은 기기 안에서 실행합니다.
-- 전송을 승인한 이미지는 OpenRouter와 모델 제공사에 전달됩니다. 외부 반출이 허용된 도면에만 사용하세요. 연결 테스트와 도면 분석은 한 장마다 1회씩 요청합니다. [무료 사용 한도](https://openrouter.ai/docs/api/reference/limits)와 모델 제공 상황에 따라 이용이 제한될 수 있습니다. 한도에 걸리면 나중에 다시 시도하거나 직접 입력하세요.
-- 키나 고객 도면을 이슈·PR·로그에 붙여넣지 마세요. 키 관리는 [OpenRouter 설정](https://openrouter.ai/settings/keys)에서 할 수 있습니다.
+도면 위에서 두 손가락을 벌려 확대하거나 오므려 축소합니다. 배율은 100~1,000%입니다. 확대 상태에서 한 손가락으로 도면을 이동할 수 있습니다. 배율 숫자를 누르면 원래 크기와 위치로 돌아옵니다. PC에서는 Ctrl과 마우스 휠, 드래그 또는 화면의 확대·축소 버튼을 사용하세요.
+
+## AI 분석
+
+1. 도면을 불러오고 **AI 분석**을 누르면 바로 판독합니다. 사용자 키 입력이나 모델 설정은 필요 없습니다. 외부 전송이 허용된 도면만 사용하세요. 선택한 이미지는 Cloudflare의 Millnote 중계 서버를 거쳐 OpenRouter와 모델 제공사로 전송됩니다. 견적 계산과 저장은 기기에서 처리합니다.
+2. **AI 분석 결과 확인**에서 원본과 대조한 항목만 선택하고 **선택한 값 적용**을 누르세요. 수량, 시간당 단가, 마감비는 자동 판독으로 바뀌지 않습니다.
+3. **일괄 분석**에서는 분석할 품목을 고르고 **선택 도면 전송**을 누릅니다. 한 장씩 결과를 적용하거나 건너뛸 수 있습니다. 창을 닫거나 오류가 발생하면 남은 요청을 중단합니다.
+4. **설정 → 연결 및 이미지 인식 테스트**에서는 합성 도면 한 장으로 SUS304와 120 × 12 × 8 mm를 확인합니다. 현재 작업 중인 도면은 보내지 않습니다.
+
+[Google Gemma 4 31B 무료 모델](https://openrouter.ai/google/gemma-4-31b-it:free) 하나를 사용합니다. 자동 전환과 유료 요청을 막고 온도를 0으로 설정해도 출력은 달라질 수 있습니다. [무료 한도](https://openrouter.ai/docs/api/reference/limits)는 이 배포본의 사용자들이 공유합니다. 429 오류가 뜨면 나중에 다시 시도하거나 사양을 직접 입력하세요.
+
+## 운영 및 빌드 설정
+
+- [중계 서버 코드](worker/worker.mjs)는 `POST /v1/drawing`에서 PNG 또는 JPEG 이미지 데이터 URL 하나만 받습니다. 모델과 프롬프트는 서버가 결정합니다. OpenRouter의 요청·이미지·입력·출력 요금 상한은 모두 0입니다.
+- Cloudflare Worker에 `OPENROUTER_API_KEY`와 `APP_ACCESS`를 별도 비밀값으로 등록하고, `LIMIT`에 60초당 20회의 속도 제한을 연결합니다. 운영 키 교체는 서버에서만 진행합니다. `GET /health`는 바인딩 구성만 확인합니다.
+- 두 앱을 빌드할 때 환경 변수 `MILLNOTE_APP_ACCESS`에 중계 서버의 `APP_ACCESS`와 일치하는 64자리 16진수 값을 설정하세요. 이 값은 도면 판독에만 쓰이는 공통 이용 코드로, 앱에서 추출될 수 있습니다. 사용자별 인증을 제공하지 않습니다. 이 값의 교체에는 앱 재배포가 필요합니다.
+- OpenRouter 키를 앱 빌드에 사용하거나 키·서명 파일·고객 도면을 저장소와 로그에 포함하지 마세요.
 
 ## 빌드 및 테스트
 
@@ -52,7 +64,7 @@ Windows x64, PowerShell 7, Windows 10/11 SDK의 UnionMetadata, .NET Framework 4.
 ```powershell
 $sdk = "C:\SDK\Microsoft.Web.WebView2.1.0.2903.40"
 ./build.ps1 -Sdk $sdk
-node --test extract.test.js pricing.test.js dwg.test.js
+node --test extract.test.js pricing.test.js dwg.test.js zoom.test.js worker/worker.test.mjs
 foreach ($suite in "RouterTests","RouterProbeTests") {
   & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:$suite.exe /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Net.Http.dll Router.cs RouterProbe.cs "$suite.cs"
   if ($LASTEXITCODE) { throw "컴파일 실패" }
@@ -62,7 +74,7 @@ foreach ($suite in "RouterTests","RouterProbeTests") {
 ./build.ps1 -Test -Sdk $sdk
 ```
 
-배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용합니다. 테스트에서는 무료 모델 전환과 유료 요청 차단, 모의 응답과 로컬 OCR, 키 보관·삭제, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
+배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용합니다. 테스트에서는 고정 모델과 판독 결과 검토, 모의 응답과 로컬 OCR, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
 
 ### Android
 
@@ -72,4 +84,15 @@ Windows에서 PowerShell 7, JDK 17, Android SDK Platform 35, Android SDK Build-T
 pwsh -File .\android\build.ps1
 ```
 
-서명된 APK는 `android/out/Millnote-1.4.apk`에 생성됩니다. `android/private`의 로컬 서명 키와 인증 정보는 저장소나 배포 파일에 포함하지 마세요. 기존 앱을 업데이트하려면 동일한 서명 키가 필요하므로 안전한 별도 위치에 백업하세요.
+서명된 APK는 `android/out/Millnote-1.5.apk`에 생성됩니다. 기본 설정은 `android/private/vision`에서 Windows 사용자별 서명 프로필을 만듭니다. 기존 1.5 설치본을 업데이트하려면 같은 서명 키가 필요합니다. PKCS#12 파일이 있으면 아래 명령으로 지정하고 암호를 입력하세요. 키 별칭은 `millnote`입니다.
+
+```powershell
+pwsh -File .\android\build.ps1 -Keystore "D:\secure\Millnote-Vision.p12"
+```
+
+네트워크 모의 테스트는 JDK 17, `org.json:json:20250517` JAR을 사용합니다.
+
+```powershell
+javac -encoding UTF-8 -cp json.jar -d test-classes android/Vision.java android/VisionTests.java
+java -cp "test-classes;json.jar" com.millnote.vision.VisionTests
+```

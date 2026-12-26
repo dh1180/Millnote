@@ -9,13 +9,11 @@ using System.Threading.Tasks;
 // Only generated pixels are transmitted by this diagnostic.
 static class RouterProbe
 {
-    public static async Task<string> Run(string key, string model)
+    public static async Task<string> Run()
     {
-        var fields = await Router.Analyze(key, model, CreateImage()).ConfigureAwait(false);
+        var fields = await Router.Analyze(CreateImage()).ConfigureAwait(false);
         Validate(fields);
-        object used;
-        return "연결 성공 · SUS304와 120 × 12 × 8 mm 확인 · " +
-            (fields.TryGetValue("_usedModel",out used)?(string)used:model);
+        return "연결 성공 · SUS304와 120 × 12 × 8 mm 확인 · " + Router.Model;
     }
 
     internal static string CreateImage()

@@ -76,7 +76,7 @@ $('rates').innerHTML=['hourly','markup',...overrides].map(input).join('');
 const presets=[null,
  {name:'반원형 가이드 바',filename:'Guide_bar.png',spec:{material:'SUS304',length:120,width:12,height:8,holes:1,slots:2,pockets:1,faces:2,curved:true,jig:true,barDiameter:15,qty:10},note:'설명용 예제입니다. Ø15 환봉을 기준으로 계산했습니다. 재질과 홈 R값, 카운터보어 규격은 원본 CAD로 확인하세요. 개략도는 형상 설명용입니다.'},
  {name:'교차 유로 블록',filename:'Flow_block.png',spec:{material:'SM45C',length:65,width:40,height:55,holes:1,taps:3,faces:4,boss:true,cross:true,extra:7500},note:'예제 기준 Ø24/20 단차 보스와 M12×1.5 탭 3곳입니다. 관통 보어 1개, 셋업 4방향, 마감비 7,500원은 계산 가정입니다. 교차부 버 제거와 세척을 확인하세요.'}];
-let state={}, dirty=false, busy=false, current=null, zoom=1,x=0,y=0,drag=null,active='spec',config;
+let state={}, dirty=false, busy=false, current=null, active='spec';
 const read=()=>Object.fromEntries(all.map(k=>[k,$(k).type=='checkbox'?$(k).checked:$(k).value]));
 function fill(spec){for(const k of all)if(Object.hasOwn(spec,k)){if($(k).type=='checkbox')$(k).checked=!!spec[k];else $(k).value=spec[k]??''}}
 function tab(t){active=t;for(const n of ['spec','cost','note']){$(n).hidden=n!=t;$(n+'Tab').classList.toggle('chosen',t==n)}}
@@ -151,30 +151,7 @@ $('nameBtn').onclick=()=>{
   state.name=$('name').textContent=$('newName').value.trim();dirty=true;closeDialog();refreshBatch()
  },'primary']]);$('newName').select();$('newName').onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing)$('modalActions').lastChild.click()}
 };
-function updateZoom(){
- $('stage').classList.toggle('zoomed',zoom>1);
- const b=$('stage').getBoundingClientRect();
- x=Math.min(b.width*(zoom-1)/2,Math.max(-b.width*(zoom-1)/2,x));y=Math.min(b.height*(zoom-1)/2,Math.max(-b.height*(zoom-1)/2,y));
- $('art').style.transform=`translate(${x}px,${y}px) scale(${zoom})`;$('fit').textContent=Math.round(zoom*100)+'%'
-}
-function fit(){zoom=1;x=y=0;updateZoom()}
-function scale(by,cx=0,cy=0){const prev=zoom;zoom=Math.max(1,Math.min(10,zoom*by));x=cx-(cx-x)*zoom/prev;y=cy-(cy-y)*zoom/prev;updateZoom()}
-$('fit').onclick=fit;$('plus').onclick=()=>scale(1.3);$('minus').onclick=()=>scale(1/1.3);
-$('full').onclick=()=>{
- if(android){
-  const expanded=document.body.classList.toggle('expanded');
-  $('full').title=expanded?'확대 화면 닫기':'전체 화면';
-  fit();return
- }
- if(document.fullscreenElement)document.exitFullscreen();else $('stage').requestFullscreen()
-};
-$('stage').onwheel=e=>{
- if(!state.image||(!e.ctrlKey&&!document.fullscreenElement))return;
- e.preventDefault();const b=$('stage').getBoundingClientRect();scale(e.deltaY>0?0.85:1.18,e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2)
-};
-$('stage').onpointerdown=e=>{if(e.target.closest('button')||zoom<=1)return;drag=[e.clientX-x,e.clientY-y];$('stage').setPointerCapture(e.pointerId)};
-$('stage').onpointermove=e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];updateZoom()}};
-$('stage').onpointerup=$('stage').onpointercancel=()=>drag=null;
+const fit=installDrawingZoom(document,android,()=>!!state.image&&!busy);
 function lock(label){
  busy=!!label;$('busy').textContent=label||'';$('busy').hidden=!busy;
  for(const k of [...all,'calibrate','batchAI','addDrawing','batchDetails','save','pdf','create','upload','settings','historyBtn','samples','nameBtn','resetRates','empty','cadLink','cadExport'])$(k).disabled=busy;
@@ -212,46 +189,29 @@ function factsText(vals){
  return Object.entries(safeFields(vals)).map(([k,v])=>fieldNames[k]+' '+(typeof v==='boolean'?(v?'적용':'없음'):v+(schema[k]?.[1]||''))).join(' · ')||'자동으로 채울 수 있는 사양이 없습니다.'
 }
 $('evidence').onclick=()=>dialog('인식 내역',`<b>${esc(state.filename)}</b><p>${esc(state.status)}</p><div class="box">${esc(state.facts||state.note||'확인 가능한 값이 없습니다.')}</div>${state.facts?'<p>'+esc(state.note)+'</p>':''}${state.candidates?.length?'<p>치수 후보 (단위 확인 필요) · '+esc(state.candidates.join(', '))+'</p>':''}${state.raw?'<details><summary>문자 인식 원문</summary><pre>'+esc(state.raw)+'</pre></details>':''}`);
-const freeRouter='openrouter/free';
-function modelNotice(model){
- return model===freeRouter?'OpenRouter가 요청마다 이미지와 JSON을 지원하는 무료 모델을 선택합니다. 처리하는 업체가 달라질 수 있습니다.':'선택한 무료 모델의 제공사가 도면을 처리합니다.'
+const visionModel='google/gemma-4-31b-it:free';
+const modelNotice='선택한 도면 이미지가 Millnote 중계 서버(Cloudflare)를 거쳐 OpenRouter와 모델 제공사에 전달됩니다. 외부 전송이 허용된 도면만 분석하세요.';
+async function settings(){
+ const config=await call('status');
+ const available=config.ready&&config.model===visionModel;
+ dialog('AI 분석 안내',`<div class="box"><b>Gemma 4 31B · 무료</b><br>${visionModel}</div>
+  <p>${available?'도면을 열고 AI 분석을 누르면 바로 판독합니다. 무료 한도를 소진하거나 모델에 연결할 수 없으면 분석을 중단합니다.':'이 설치본에서는 AI 분석을 사용할 수 없습니다. 최신 배포본을 확인하세요.'}</p>
+  <p>${modelNotice} 견적 계산과 수동 입력은 기기에서 처리합니다.</p>
+  <p>도면 위에서 두 손가락을 벌리거나 오므려 배율을 조절하세요. 확대 후 한 손가락으로 움직이고, 배율 표시를 누르면 원래 크기로 돌아갑니다.</p>`,[['닫기',closeDialog]]);
+ if(available)addProbe();
 }
-async function settings(after=false){
- config=await call('status');
- dialog('무료 AI 분석 설정',`<p>OpenRouter API 키로 무료 모델만 사용합니다. 한도에 도달하면 분석을 중단합니다. ${android?'키 없이 직접 입력할 수도 있습니다.':'로컬 문자 인식에는 키가 필요 없습니다.'}</p>
- <label>OpenRouter API 키<input id="token" type="password" autocomplete="off" placeholder="${config.ready?'등록됨 · 변경하려면 새 키 입력':'API 키 입력'}"></label>
- <label class="check"><input type="checkbox" id="remember" ${config.remember?'checked':''}>이 기기에 암호화하여 보관</label>
- <small>체크하지 않으면 종료 시 키가 사라집니다. 저장된 키도 삭제됩니다.</small>
- <label>모델 선택<select id="modelMode"><option value="auto">무료 자동 선택 (권장)</option><option value="manual">무료 모델 직접 지정</option></select></label>
- <label id="manualModel">무료 모델 ID<input id="model" spellcheck="false" maxlength="130" autocomplete="off" placeholder="제공사/모델명:free"></label>
- <p id="freeHint"></p>${config.ready?'<button class="subtle danger" id="forget">등록된 키 삭제</button>':''}`,[cancel,[after?'저장 후 분석 확인':'설정 저장',async()=>{
-  if(after&&!config.ready&&!$('token').value.trim())throw Error('키를 입력해 주세요.');
-  config=await call('config',{key:$('token').value.trim(),model:$('model').value,remember:$('remember').checked});
-  $('token').value='';closeDialog();if(after==='batch')batchVision();else if(after)vision();else toast('설정을 저장했습니다.')
- },'primary']]);
- const mode=$('modelMode'),field=$('model');
- let custom=config.model===freeRouter?'':config.model;
- mode.value=custom?'manual':'auto';
- mode.onchange=()=>{
-  const auto=mode.value==='auto';
-  $('manualModel').hidden=auto;
-  field.value=auto?freeRouter:custom;
-  $('freeHint').textContent=auto?modelNotice(freeRouter):'이미지 입력과 JSON 출력을 지원하며 ID가 :free로 끝나는 모델을 입력하세요.'
- };
- field.oninput=()=>{custom=field.value};
- mode.onchange();
- if(config.ready)addProbe();
- if($('forget'))$('forget').onclick=async()=>{config=await call('forget');closeDialog();toast('키를 삭제했습니다.')};
-}
-$('settings').onclick=()=>settings();
+$('settings').onclick=settings;
 async function vision(){
  if(!state.image||busy)return;
- config=await call('status');if(!config.ready)return settings(true);
- dialog('이 도면을 AI로 분석할까요?',`<div class="box">${esc(state.filename)}<br>${esc(config.model)}</div><p>${modelNotice(config.model)} 선택한 이미지가 OpenRouter와 모델 제공사에 전송됩니다. 외부 제공이 허용된 도면만 사용하세요.</p><p>결과를 검토한 뒤 적용할 항목을 선택할 수 있습니다.</p>`,[cancel,['전송하고 분석',async()=>{
-  closeDialog();lock('AI가 치수와 가공 형상을 읽고 있습니다…');
-  try{const result=await call('analyze',{image:await normalize(state.image,true)});review(result)}
-  finally{lock('')}
- },'primary']])
+ lock('Gemma 4 31B가 치수와 가공 형상을 읽고 있습니다…');
+ try{review(await analyzeDrawing(state.image))}
+ catch(e){fail(e)}
+ finally{lock('')}
+}
+async function analyzeDrawing(image){
+ const result=await call('analyze',{image:await normalize(image,true)});
+ if(result?._usedModel!==visionModel)throw Error('분석 모델을 확인할 수 없어 결과를 적용하지 않았습니다.');
+ return result;
 }
 $('vision').onclick=vision;
 function review(result,position=''){
@@ -318,9 +278,6 @@ function addProbe(){
  line.textContent='합성 이미지 1장으로 테스트합니다. 무료 요청 한도에 포함되며 현재 도면은 보내지 않습니다.';
  $('modalContent').append(line,button,result);
  button.onclick=async()=>{
-  if($('token').value.trim()||$('model').value.trim()!==config.model){
-   result.textContent='설정 변경을 먼저 저장하고 다시 열어 주세요.';return;
-  }
   button.disabled=true;result.className='probeResult';result.textContent='OpenRouter 응답을 기다리는 중…';
   try{result.textContent=await call('probe')}
   catch(e){result.classList.add('probeError');result.textContent=e.message}

@@ -1,17 +1,23 @@
 #requires -Version 7.0
 # Windows + JDK 17 + Android SDK platform 35 and build-tools 35.x.
-# The signing identity stays under android/private. Retain this directory privately
-# for future app updates. Its password is bound to the current Windows profile.
-param([string]$Sdk = "", [string]$Jdk = "")
+# -Keystore signs in place using an existing PKCS#12 file, alias millnote.
+# Without it the local DPAPI signing profile lives under android/private/vision.
+param([string]$Sdk = "", [string]$Jdk = "", [string]$Keystore = "")
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $root = $PSScriptRoot
 $repo = Split-Path -Parent $root
 $out = Join-Path $root "out"
-$private = Join-Path $root "private"
-$target = Join-Path $out "Millnote-1.4.apk"
-if (!$IsWindows) { throw "The signing profile requires Windows DPAPI." }
+$private = Join-Path $root "private\vision"
+$target = Join-Path $out "Millnote-1.5.apk"
+if (!$IsWindows) { throw "Run this build script on Windows." }
+if ($Keystore) {
+    if (!(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "The supplied PKCS#12 file was not found." }
+    $store = (Resolve-Path -LiteralPath $Keystore).ProviderPath
+} else {
+    $store = Join-Path $private "Millnote.p12"
+}
 
 if (!$Sdk) {
     foreach ($candidate in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT,
@@ -51,6 +57,8 @@ function Invoke-MillnoteTool([string]$Tool, [string[]]$Parameters, [string]$Secr
     $spec.RedirectStandardOutput = $true
     $spec.RedirectStandardError = $true
     foreach ($arg in $Parameters) { $spec.ArgumentList.Add($arg) }
+    [void]$spec.Environment.Remove("MILLNOTE_APP_ACCESS")
+    [void]$spec.Environment.Remove("MILLNOTE_SIGN_PASS")
     if ($Secret) { $spec.Environment["MILLNOTE_SIGN_PASS"] = $Secret }
     $proc = [Diagnostics.Process]::Start($spec)
     try {
@@ -58,20 +66,31 @@ function Invoke-MillnoteTool([string]$Tool, [string[]]$Parameters, [string]$Secr
         $stderr = $proc.StandardError.ReadToEndAsync()
         $proc.WaitForExit()
         if ($proc.ExitCode -ne 0) {
+            if ($Secret) { throw "Signing failed. Check the PKCS#12 file, millnote alias and password." }
             throw "$(Split-Path -Leaf $Tool) failed ($($proc.ExitCode)). $($stderr.Result) $($stdout.Result)"
         }
-        if ($stderr.Result) { Write-Verbose $stderr.Result }
+        if (!$Secret -and $stderr.Result) { Write-Verbose $stderr.Result }
         return $stdout.Result
     } finally { $proc.Dispose() }
 }
 
 function Get-MillnoteSigningPass {
+    if ($Keystore) {
+        if ($env:MILLNOTE_SIGN_PASS) { return $env:MILLNOTE_SIGN_PASS }
+        $inputPass = Read-Host -Prompt "Millnote PKCS#12 password" -AsSecureString
+        try {
+            if (!$inputPass.Length) { throw "The signing password cannot be empty." }
+            $address = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($inputPass)
+            try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($address) }
+            finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($address) }
+        } finally { $inputPass.Dispose() }
+    }
     [void][IO.Directory]::CreateDirectory($private)
     $passPath = Join-Path $private "password.dpapi"
     $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
     if (Test-Path -LiteralPath $passPath) {
         $unsealed = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($passPath), $null, $scope)
-        if (!(Test-Path -LiteralPath $store)) { throw "Keystore missing. Restore android/private from your secure backup." }
+        if (!(Test-Path -LiteralPath $store)) { throw "Keystore missing. Restore android/private/vision from your secure backup." }
         return [Convert]::ToBase64String($unsealed)
     }
     if (Test-Path -LiteralPath $store) { throw "Keystore password file missing. Restore the matching password.dpapi." }
@@ -91,9 +110,15 @@ Push-Location $repo
 try { & "$repo\build.ps1" -BundleOnly } finally { Pop-Location }
 $id = [Guid]::NewGuid().ToString("N")
 $stage = Join-Path $out "work-$id"
-$store = Join-Path $private "Millnote.p12"
 foreach ($dir in @("assets","classes","dex")) { [void][IO.Directory]::CreateDirectory("$stage\$dir") }
 try {
+    # Only a replaceable, drawing-only relay pass is used here. Never supply a provider key.
+    $access = $env:MILLNOTE_APP_ACCESS
+    if (!$access -or $access -cnotmatch '\A[0-9a-fA-F]{64}\z') {
+        throw "Set MILLNOTE_APP_ACCESS to the 64-character hexadecimal Millnote relay pass."
+    }
+    $generated = 'package com.millnote.vision; final class RelayAccess { static final String PASS = "' + $access + '"; }'
+    [IO.File]::WriteAllText("$stage\RelayAccess.java", $generated, [Text.Encoding]::ASCII)
     Copy-Item -LiteralPath "$repo\bundle.html" -Destination "$stage\assets\index.html"
     $html = [IO.File]::ReadAllText("$stage\assets\index.html")
     if ($html -match '@@[\w.-]+@@' -or !$html.Contains("MillnoteNative") -or !$html.Contains("millnoteReceive")) {
@@ -103,7 +128,7 @@ try {
     [void](Invoke-MillnoteTool $aapt @("link","--manifest","$root\AndroidManifest.xml","-I",$platform,
         "-A","assets","-o","unsigned.apk","resources.zip"))
     [void](Invoke-MillnoteTool "$bin\javac.exe" @("-encoding","UTF-8","-source","8","-target","8","-g:none",
-        "-classpath",$platform,"-d","classes","$root\MainActivity.java"))
+        "-classpath",$platform,"-d","classes","$root\MainActivity.java","$root\Vision.java","RelayAccess.java"))
     [void](Invoke-MillnoteTool "$bin\jar.exe" @("--create","--file","program.jar","-C","classes","."))
     [void](Invoke-MillnoteTool $java @("-cp","$tools\lib\d8.jar","com.android.tools.r8.D8","--release",
         "--min-api","26","--lib",$platform,"--output","dex","program.jar"))
@@ -114,7 +139,7 @@ try {
     [void](Invoke-MillnoteTool $align @("-f","4","unsigned.apk","aligned.apk"))
     $password = Get-MillnoteSigningPass
     try {
-        [void](Invoke-MillnoteTool $java @("-jar",$signer,"sign","--ks",$store,"--ks-key-alias","millnote",
+        [void](Invoke-MillnoteTool $java @("-jar",$signer,"sign","--ks",$store,"--ks-type","PKCS12","--ks-key-alias","millnote",
             "--ks-pass","env:MILLNOTE_SIGN_PASS","--key-pass","env:MILLNOTE_SIGN_PASS",
             "--v2-signing-enabled","true","--v3-signing-enabled","true","--v4-signing-enabled","false",
             "--out","signed.apk","aligned.apk") $password)
@@ -125,8 +150,8 @@ try {
     [void](Invoke-MillnoteTool $align @("-c","4","signed.apk"))
     $info = Invoke-MillnoteTool $aapt @("dump","badging","signed.apk")
     if ($info -notmatch "(?m)^(min)?sdkVersion:'26'") { throw "APK requires the wrong Android version." }
-    foreach ($text in @("package: name='com.millnote.app'", "versionName='1.4'",
-        "targetSdkVersion:'35'", "launchable-activity: name='com.millnote.app.MainActivity'",
+    foreach ($text in @("package: name='com.millnote.vision'", "versionName='1.5'",
+        "targetSdkVersion:'35'", "launchable-activity: name='com.millnote.vision.MainActivity'",
         "uses-permission: name='android.permission.INTERNET'")) {
         if (!$info.Contains($text)) { throw "APK manifest check failed for $text" }
     }
