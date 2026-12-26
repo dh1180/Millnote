@@ -1,0 +1,71 @@
+.routeLine,.priceLine,.processFacts{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 10px}
+.routeLine{margin-top:12px;color:#64758f;font-size:12px}
+#route{width:auto;max-width:100%;height:34px;color:#214e9e;background:#f4f8ff;border-color:#dbe5f6;font-size:13px}
+#duration{overflow-wrap:anywhere}
+.details>div:first-child{gap:4px;flex-wrap:wrap}
+#processOptions{margin:6px 0 0;font-size:12px;color:#536782}
+#processOptions summary,.operations summary{width:fit-content;cursor:pointer;color:#295cb6;line-height:2;font-weight:500}
+#processOptions[open]{padding-bottom:10px}
+#processOptions input{margin:4px 0}
+#processOptions label{margin-top:8px}
+#processOptions p{margin-top:5px;word-break:keep-all;overflow-wrap:anywhere}
+#stripe{margin:8px 0 5px;height:7px}
+.processRow{padding:10px 0;border-bottom:1px solid #edf1f7}
+#breakdown .priceLine strong{display:flex;gap:7px;align-items:center;font-weight:600}
+#breakdown .priceLine b{font-size:15px;font-weight:700;overflow-wrap:anywhere;text-align:right;margin-left:auto}
+.processFacts{margin-top:2px;align-items:baseline}
+#breakdown .processFacts small{font-size:12px;color:#586a83;word-break:keep-all;overflow-wrap:anywhere}
+.processFacts small:first-child{flex:1 0 120px;min-width:0}
+#breakdown .interval{margin-left:auto;text-align:right;word-break:normal}
+#breakdown .operations{font-size:12px;margin:3px 0 0}
+#breakdown .operations[open]{padding:6px 11px;background:#f7f9fc;border-radius:8px}
+#breakdown .operations :is(.line,span){font-size:12px;min-height:24px}
+#breakdown .line{gap:3px 10px;flex-wrap:wrap;overflow-wrap:anywhere}
+#breakdown .line b{margin-left:auto;text-align:right}
+#breakdown .netLine{margin:9px 0 3px;padding:7px 10px;background:#f1f6ff;border-radius:8px}
+#breakdown .netLine .line{min-height:24px;font-size:13px}
+#breakdown .netLine .line:first-child b{color:#174fbd;font-size:16px;font-weight:700}
+.processHint{margin-top:8px;font-size:11px;word-break:keep-all;overflow-wrap:anywhere;color:#64758f}
+.processSummary{margin-top:15px;font-size:14px}
+.processSummary h3{font-size:15px;margin:0 0 8px}
+.processSummary .line{padding:6px 0;border-top:1px solid #edf0f4;flex-wrap:wrap}
+#jumpProcess{display:none}
+@media screen and (min-width:876px){
+ .grid>.stack:first-child{align-self:start}
+ #stage{min-height:clamp(264px,28vw,428px)}
+}
+@media screen and (max-width:875px){
+ #jumpProcess{display:inline-flex;position:relative;min-height:34px;height:auto;color:#edf6ff;border-color:#ffffff4d;background:#ffffff0f;padding:2px 9px;font-size:12px;gap:4px}
+ #jumpProcess .ic{width:13px}
+ .summary .amount>.line{flex-wrap:wrap;gap:4px 8px}
+ .summary .vat{margin-left:auto;position:relative}
+
+ #route{height:40px;font-size:14px;padding-left:7px}
+ #processOptions input{font-size:16px}
+ #processOptions summary,.operations summary{font-size:13px;line-height:2.55}
+ #breakdown .processFacts small{font-size:12px}
+ .processRow{padding-block:12px}
+ .routeLine{margin-top:5px}
+}
+@media print{
+ #print{padding:12mm;font-size:12px}
+ #print .processSheet{padding:13mm 12mm;break-before:page}
+ #print .processSheet article{break-inside:avoid}
+ #print .processSheet h2{overflow-wrap:anywhere;white-space:normal}
+ #print h2{margin:14px 0 4px}
+ #print .box{padding:10px 14px;margin:10px 0}
+ #print :is(td,th){padding:5px 6px;font-size:12px}
+ #print .processTable{break-inside:avoid}
+ #print .processTable :is(td,th){font-size:11px;vertical-align:top;white-space:nowrap}
+ #print .processTable :is(td,th):nth-child(2){white-space:normal;text-align:left;overflow-wrap:anywhere;word-break:keep-all}
+ #print .processTable small{display:block;font-size:10px;margin-top:3px;color:#556a86}
+ #print .processTable tfoot{font-weight:bold;background:#f4f7fc}
+ #print .processTable tfoot td{font-weight:650}
+ #print .processCaveat{font-size:10px;margin:6px 0;break-before:avoid}
+ #print .foot{margin-top:14px;padding-top:8px}
+ #print.compactPrint{padding:10mm 12mm;line-height:1.4}
+ #print.compactPrint :is(td,th){padding-block:4px}
+ #print.compactPrint h2{margin-top:10px}
+ #print.compactPrint .foot{margin-top:8px}
+ #print tr{break-inside:avoid}
+}

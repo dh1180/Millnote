@@ -39,6 +39,65 @@
   // 환봉은 서브원 판매가를 중량으로 환산. 상세 규격과 적용 한계는 RATES.md 참고.
   const defaultHourly = 57500;
   const bars = Object.freeze({ SUS304: 6800, S45C: 3000 });
+
+  // Split the original time model. Cumulative rounding keeps even a manually
+  // overridden machining price intact when it is shown as multiple operations.
+  function splitCost(parts, amount) {
+    const sum = parts.reduce((n,p)=>n+p.time,0);
+    let running=0, previous=0;
+    return parts.map(p=>{
+      running+=p.time;
+      const next=Math.round(amount*(running/sum)), cost=next-previous;
+      previous=next;
+      return {label:p.label, amount:cost};
+    });
+  }
+
+  function processPrices(s, r, count, body, features, extra, markup, setupMin) {
+    const route=s.route || 'auto';
+    if (!['auto','turn','mill','mixed'].includes(route)) throw new RangeError('가공 방식을 확인하세요.');
+    const round=r.diameter>0 && Number(s.width)===Number(s.height);
+    const mode=route==='auto' ? (round ? (features.length ? 'mixed':'turn') : 'mill') : route;
+    const mixed=mode==='mixed', turning=mode!=='mill';
+    const weights=parts=>parts.reduce((sum,p)=>sum+p.time,0);
+    const inferred=features.length ? 100*weights(body)/(weights(body)+weights(features)) : 50;
+    const share=mixed ? read(route==='mixed'?s.turnShare:null,'선반 비중',inferred,true) : turning ? 100 : 0;
+    if (mixed && share>=100) throw new RangeError('복합 가공의 선반 비중은 0% 초과, 100% 미만으로 입력하세요.');
+    const turn=Math.round(r.machining*(share/100)), mill=r.machining-turn;
+    const rows=[];
+    const add=(id,label,detail,amount,parts=[])=>rows.push({id,label,detail,amount,parts});
+    const stock = r.diameter ? '환봉 Ø'+r.diameter : '각재';
+    add('material','소재비',s.material+' '+stock+' · '+(blank(s.materialCost)?'절단비 포함':'직접 입력'),r.material*count);
+    const all=body.concat(features);
+    if (turning) {
+      const ops=(mixed?body:all).map((p,i)=>i? p : {...p,label:'외경 · 단면 가공'});
+      add('turn','선반 (CNC/범용)',s.turnText || ops.map(p=>p.label).join(' · '),turn*count,splitCost(ops,turn*count));
+    }
+    if (mode!=='turn') {
+      const ops=!mixed ? all : features.length ? features : [{label:'추가 밀링',time:1}];
+      add('mill','밀링 / MCT',s.millText || ops.map(p=>p.label).join(' · '),mill*count,splitCost(ops,mill*count));
+    }
+    add('setup','셋업 및 프로그램','주문당 1회 · CAM · '+Number(s.faces||1)+'방향'+(s.jig?' · 전용 지그':'')+
+      (blank(s.setupCost)?' · '+setupMin+'분':' · 직접 입력'),r.setup);
+    if(extra) add('extra','마감 · 추가비','개당 추가비 × 수량',extra*count);
+    const raw=rows.reduce((n,p)=>n+p.amount,0), margin=Math.round(raw*markup/100);
+    if(margin) add('markup','원가 가산액','원가의 '+markup+'%',margin);
+    const rounding=r.subtotal-raw-margin;
+    if(rounding) add('rounding','단가 반올림','원 단위 단가 × 수량',rounding);
+
+    // The order's ±20% sensitivity is shared across positive costs. Preserve
+    // one-off setup, keep the rounding correction fixed, and reconcile to won.
+    const delta=Math.round(r.subtotal*0.2), basis=raw+margin;
+    let sum=0, last=0;
+    for(const p of rows){
+      if (p.id!=='rounding') sum+=p.amount;
+      const end=basis?Math.round((sum/basis)*delta):0;
+      p.low=p.amount-(end-last);
+      p.high=p.amount+(end-last);
+      last=end;
+    }
+    return {rows, mode, share, amount:r.subtotal, low:r.subtotal-delta, high:r.subtotal+delta};
+  }
   function estimate(spec, qty) {
     const s = spec || {};
     const stock = materials.find(m => m.id === s.material);
@@ -76,9 +135,19 @@
 
     // 취급·뒤집기, 외형 면적 및 형상별 가공 시간을 합산하고 난이도 계수를 적용.
     // 단차 원통 보스 1개 외곽 절삭 25분(내경 홀 별도), 교차 유로 작업 12분.
-    const baseMin = 4 + 3 * (faces - 1) + (l*w + w*h + l*h) / 625 +
-      1.5 * holes + 3 * slots + 4 * pockets + 2.5 * taps + (s.curved ? 10 : 0) +
-      (s.boss ? 25 : 0) + (s.cross ? 12 : 0);
+    const body=[{label:faces>1?'외형 · 재고정':'외형 가공',time:4 + 3 * (faces - 1) + (l*w + w*h + l*h) / 625}];
+    const features=[
+      {label:'일반 홀 '+holes+'개',time:1.5*holes},
+      {label:'장공 '+slots+'개',time:3*slots},
+      {label:'포켓·홈 '+pockets+'개',time:4*pockets},
+      {label:'탭 '+taps+'개',time:2.5*taps},
+      {label:'곡면 정삭',time:s.curved?10:0}
+    ].filter(op=>op.time>0);
+    if(s.boss) body.push({label:'단차 보스',time:25});
+    // Keep legacy addition order, including half-tenth rounding boundaries.
+    const crossTime=s.cross?12:0;
+    const baseMin=features.reduce((n,p)=>n+p.time,body[0].time)+(body[1]?.time||0)+crossTime;
+    if(crossTime) features.push({label:'교차 유로',time:crossTime});
     const tolFactor = tol <= 0.01 ? 1.70 : tol <= 0.02 ? 1.40 : tol <= 0.05 ? 1.15 : 1;
     const raFactor = ra <= 0.8 ? 1.40 : ra <= 1.6 ? 1.20 : 1;
     const autoMin = Math.round(baseMin * timeFactor[stock.id] * tolFactor * raFactor * 10) / 10;
@@ -113,7 +182,10 @@
       notes.push('정밀 공차나 낮은 Ra는 연삭·검사 등 추가 공정이 필요할 수 있습니다.');
     if (faces > 6)
       notes.push('다방향 가공은 3축 장비에서 재고정과 공구 간섭을 확인하세요.');
-    return { material, setup, machining, minutes, unit, low, high, subtotal, vat, total, weight, rate, diameter, notes };
+    const result={ material, setup, machining, minutes, unit, low, high, subtotal, vat, total, weight, rate, diameter, notes };
+    result.process=processPrices(s,result,count,body,features,extra,markup,setupMin);
+    if(!Number.isSafeInteger(result.process.high))throw new RangeError('공정별 금액 범위를 초과했습니다.');
+    return result;
   }
 
   // 정수 임률과 단가 반올림을 실제 견적 계산식과 똑같이 적용한다.

@@ -2,7 +2,8 @@
 <title>Millnote</title><style>@@styles.css@@
 @@mobile.css@@
 @@batch.css@@
-@@import.css@@</style></head><body>
+@@import.css@@
+@@process.css@@</style></head><body>
 <header><nav class="wrap"><div class="brand"><svg viewBox="0 0 36 36" width="34" height="34"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
 <div class="navs"><button id="editorNav" class="active" data-ic="edit">견적 작성</button><button id="historyBtn" data-ic="archive">보관함</button></div>
 <div class="right actions"><button class="subtle" id="settings" aria-label="설정" title="설정" data-ic="gear">설정</button><span class="vr"></span><button id="create" data-ic="plus">새 견적</button></div></nav></header>
@@ -38,16 +39,29 @@
 </section>
 </div>
 <div class="stack">
-<section class="summary"><div class="amount"><div class="line"><h2 id="sumLabel">예상 견적 금액</h2><label class="vat"><input type="checkbox" id="vat"> VAT 포함</label></div>
+<section class="summary"><div class="amount"><div class="line"><h2 id="sumLabel">예상 견적 금액</h2><button id="jumpProcess" data-ic="down">공정별 금액</button><label class="vat"><input type="checkbox" id="vat"> VAT 포함</label></div>
 <div class="figure"><strong id="total"></strong><span>원</span></div><p id="unit"></p></div>
 <div class="quantity line"><strong>발주 수량</strong><div class="counter"><button id="less" data-ic="minus" title="수량 줄이기"></button><input type="number" id="qty" min="1" max="999999" aria-label="수량"><span>개</span><button id="more" data-ic="plus" title="수량 늘리기"></button></div></div></section>
-<section class="details"><div class="line"><h2>견적 내역</h2><span id="duration"></span></div><div id="stripe"></div><div id="breakdown"></div></section>
+<section class="details"><div class="line"><h2>공정별 예상 견적</h2><label class="check"><input type="checkbox" id="processRange">±20% 가정</label></div>
+<div class="routeLine">
+ <select aria-label="가공 방식" id="route"><option value="auto">자동 구분</option><option value="mill">밀링 / MCT</option><option value="turn">선반</option><option value="mixed">선반 + 밀링</option></select>
+ <span id="duration"></span>
+</div>
+<details id="processOptions">
+ <summary>공정 세부 설정</summary>
+ <label id="shareLabel">선반 비중 · 나머지는 밀링<span class="input"><input id="turnShare" type="number" min="0.001" max="99.999" step="any" placeholder="자동"><em>%</em></span></label>
+ <label id="turnLabel">선반 작업 내용<input type="text" id="turnText" maxlength="70" placeholder="자동 표시 · 예) 외경 단차, 나사"></label>
+ <label id="millLabel">밀링 작업 내용<input type="text" id="millText" maxlength="70" placeholder="자동 표시 · 예) 키홈, 볼트홀"></label>
+ <p>금액은 총 가공비 안에서 나눕니다. 작업 내용은 견적서에 표시되며 금액에는 영향을 주지 않습니다.</p>
+</details>
+<div id="stripe"></div><div id="breakdown"></div></section>
 <section class="tiers"><div class="line"><h2>수량별 단가 비교</h2><label class="check" title="시장 가격 범위가 아닌 계산 단가의 단순 변동 가정입니다."><input type="checkbox" id="range">±20% 가정</label></div><table><thead><tr><th>수량</th><th id="unitHead">단가 (VAT 별도)</th><th>공급가액</th></tr></thead><tbody id="tierRows"></tbody></table></section>
 </div></div>
-<footer><span>3축 MCT 기준 추정 견적입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.5</span></footer></main>
+<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.6</span></footer></main>
 <div id="drag" hidden>도면을 놓아 추가하세요</div><div id="toast" role="status" hidden></div>
 <dialog id="modal"><div class="line"><h2 id="modalTitle"></h2><button id="close" data-ic="x" title="닫기"></button></div><div id="modalContent"></div><div id="modalActions" class="actions"></div></dialog>
 <div id="print"></div>
+<script type="text/plain" id="shaftArt">@@shaft.svg@@</script>
 <script>const examples=['','data:image/png;base64,@@drawing.png@@','data:image/png;base64,@@block.png@@'];</script>
-<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@batch.js@@</script></body></html>
+<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@process.js@@</script><script>@@batch.js@@</script></body></html>
 

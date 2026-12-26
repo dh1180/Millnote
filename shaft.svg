@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2080" height="904" viewBox="0 0 1040 452"
+     role="img" aria-labelledby="shaft-title shaft-desc">
+  <title id="shaft-title">플랜지 축 · 견적용 개략도</title>
+  <desc id="shaft-desc">가정한 재질은 S45C. 전장 147 mm, 플랜지 지름 59 mm인 축의 측면과 나사 쪽에서 본 끝면입니다. 핀홀과 키홈의 위치는 설명용입니다.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", Arial, "Malgun Gothic", "Noto Sans CJK KR", sans-serif; fill: #194f90; font-size: 22px; font-weight: 600 }
+      .outline { fill: #f7faff; stroke: #10376a; stroke-width: 2.9; stroke-linejoin: round }
+      .edge { fill: none; stroke: #10376a; stroke-width: 2.3 }
+      .hidden { fill: none; stroke: #3c6185; stroke-width: 1.5; stroke-dasharray: 6 4 }
+      .axis { fill: none; stroke: #587ca7; stroke-width: 1.35; stroke-dasharray: 19 4 3 4 }
+      .extension { fill: none; stroke: #587ca7; stroke-width: 1.35 }
+      .dimension, .leader { fill: none; stroke: #225b9f; stroke-width: 1.65; marker-end: url(#tip) }
+      .dimension { marker-start: url(#tip) }
+      .note { font-size: 18px; fill: #375878; font-weight: 500 }
+      .label { font-size: 21px }
+    </style>
+    <marker id="tip" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="8"
+            refX="10.5" refY="4" orient="auto-start-reverse">
+      <path d="M0 0.5 11 4 0 7.5Z" fill="#225b9f"/>
+    </marker>
+    <g id="fastener">
+      <circle r="28" fill="#e6effa" stroke="#10376a" stroke-width="2.3"/>
+      <circle r="20" fill="#fff" stroke="#10376a" stroke-width="2.5"/>
+      <path d="M-33 0H33 M0-33V33" class="axis"/>
+    </g>
+    <g id="bore-projection">
+      <path d="M570-28H604V-20H630 M570 28H604V20H630 M604-20V20" class="hidden"/>
+      <path d="M561 0H639" class="axis"/>
+    </g>
+  </defs>
+
+  <rect width="1040" height="452" fill="white"/>
+  <text x="30" y="35" style="font-size:26px;font-weight:700;fill:#10376a">플랜지 축</text>
+  <path d="M160 15V39 M30 52H1010" stroke="#b9cde3" stroke-width="1.4"/>
+  <text class="label" x="181" y="34">S45C 가정</text>
+  <text class="note" x="350" y="34">핀홀과 키홈 위치는 예시입니다.</text>
+  <text class="note" x="1010" y="34" text-anchor="end">견적용 개략도 · 단위 mm</text>
+
+  <!-- Common 4:1 drawing grid. The counterbores open toward the shaft. -->
+  <g aria-label="측면">
+    <path class="outline" d="M54 214L57 211H114V195H446V185H570V117H630V178H642V292H630V353H570V285H446V275H114V259H57L54 256Z"/>
+    <path class="edge" d="M114 211V259 M446 195V275 M570 185V285 M630 178V292"/>
+    <path d="M54 214H114 M54 256H114" stroke="#10376a" stroke-width="1.35"/>
+    <rect class="edge" x="184" y="223" width="84" height="24" rx="12" style="fill:white"/>
+    <circle class="edge" cx="339" cy="235" r="5" style="fill:white"/>
+    <path class="axis" d="M35 235H648 M339 221V249"/>
+    <use href="#bore-projection" y="153"/>
+    <use href="#bore-projection" y="317"/>
+    <path class="hidden" d="M570 207H604V215H630 M570 263H604V255H630 M604 215V255"/>
+
+    <!-- Overall length and the five consecutive axial lengths. -->
+    <path class="extension" d="M54 206V74 M642 172V74 M54 264V399 M114 280V399 M446 290V399 M570 358V399 M630 358V399 M642 298V399"/>
+    <path class="dimension" d="M54 83H642"/>
+    <rect x="320" y="66" width="56" height="34" fill="white"/>
+    <text x="348" y="91" text-anchor="middle" style="font-size:24px;font-weight:700">147</text>
+    <path class="dimension" d="M54 389H114"/>
+    <path class="dimension" d="M114 389H446"/>
+    <path class="dimension" d="M446 389H570"/>
+    <path class="dimension" d="M570 389H630"/>
+    <path class="extension" d="M630 389H642"/>
+    <path class="leader" d="M685 389H642"/>
+    <g text-anchor="middle">
+      <text x="84" y="381">15</text>
+      <text x="280" y="381">83</text>
+      <text x="508" y="381">31</text>
+      <text x="600" y="381">15</text>
+      <text x="668" y="381">3</text>
+    </g>
+
+    <!-- Radial dimensions. -->
+    <path class="extension" d="M648 178H681 M648 292H681 M635 117H722 M635 353H722"/>
+    <path class="dimension" d="M398 195V275"/>
+    <path class="dimension" d="M512 185V285"/>
+    <path class="dimension" d="M673 178V292"/>
+    <path class="dimension" d="M714 117V353"/>
+    <g text-anchor="middle">
+      <g transform="translate(387 235) rotate(-90)">
+        <rect x="-24" y="-18" width="48" height="24" fill="#f7faff"/>
+        <text>Ø20</text>
+      </g>
+      <g transform="translate(501 235) rotate(-90)">
+        <rect x="-24" y="-18" width="48" height="24" fill="#f7faff"/>
+        <text>Ø25</text>
+      </g>
+      <text transform="translate(664 235) rotate(-90)">Ø28.5</text>
+      <text transform="translate(705 235) rotate(-90)">Ø59</text>
+    </g>
+
+    <path class="leader" d="M260 165H109L77 211"/>
+    <text x="115" y="157">M12×1.25 RH</text>
+    <path class="leader" d="M475 165H296L244 223"/>
+    <text class="label" x="304" y="157">키홈 6 × 3.5 × 21</text>
+    <path class="leader" d="M152 320H272L336 239"/>
+    <text class="label" x="159" y="312">Ø2.5 핀홀</text>
+  </g>
+
+  <g aria-label="나사 쪽에서 본 끝면">
+    <circle class="outline" cx="885" cy="235" r="118"/>
+    <circle class="axis" cx="885" cy="235" r="82"/>
+    <use href="#fastener" x="885" y="153"/>
+    <use href="#fastener" x="967" y="235"/>
+    <use href="#fastener" x="885" y="317"/>
+    <use href="#fastener" x="803" y="235"/>
+    <g class="edge">
+      <circle cx="885" cy="235" r="50"/>
+      <circle cx="885" cy="235" r="40"/>
+      <circle cx="885" cy="235" r="24"/>
+      <path d="M885 214A21 21 0 1 0 906 235" stroke-width="1.4"/>
+    </g>
+    <path class="axis" d="M756 235H1014 M885 106V364"/>
+    <path class="leader" d="M801 93H976L936 171"/>
+    <text x="882" y="85" text-anchor="middle">PCD Ø41</text>
+    <path class="leader" d="M54 438H716L857 320"/>
+    <text class="label" x="55" y="429">플랜지 홀</text>
+    <path d="M171 412V430 M361 412V430" stroke="#9bb3ce" stroke-width="1.4"/>
+    <text x="201" y="429">4 × Ø10 관통</text>
+    <text class="label" x="391" y="429">카운터보어 Ø14 깊이 8.5</text>
+  </g>
+</svg>

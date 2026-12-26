@@ -126,3 +126,45 @@ test('vendor quote calibration, independent of VAT',()=>{
  assert.throws(()=>Pricing.calibrate(sample,1,-10));
 });
 
+
+const shaft={material:'S45C',length:147,width:59,height:59,barDiameter:65,holes:5,pockets:1,
+  faces:2,boss:true,materialCost:12500,setupCost:25000,hourly:60000,minutes:95};
+test('환봉 축의 자동 공정 구분과 수동 비중, 부품당 가격, 셋업 1회',()=>{
+  assert.equal(estimate(shaft,1).process.mode,'mixed');
+  assert.equal(estimate({...shaft,holes:0,pockets:0},1).process.mode,'turn');
+  assert.equal(estimate({...shaft,barDiameter:''},1).process.mode,'mill');
+  assert.equal(estimate({...shaft,height:30},1).process.mode,'mill');
+  const s={...shaft,route:'mixed',turnShare:55.263};
+  const r=estimate(s,1);
+  assert.deepEqual(r.process.rows.map(p=>[p.id,p.amount]),[
+    ['material',12500],['turn',52500],['mill',42500],['setup',25000]
+  ]);
+  assert.equal(r.total,132500);
+  assert.equal(estimate(s,10).total,1100000);
+  for(const route of ['auto','mill','turn','mixed'])assert.equal(estimate({...s,route},1).total,r.total);
+  assert.equal(estimate({...s,route:'mill'},1).process.rows[1].amount,95000);
+  assert.equal(estimate({...s,route:'turn'},1).process.rows[1].amount,95000);
+  for(const turnShare of [0,100,-1,NaN,101,'a']) assert.throws(()=>estimate({...s,turnShare},1));
+  assert.throws(()=>estimate({...s,route:'broken'},1));
+});
+test('공정별 가공비, 공급가액 범위와 VAT가 모든 수량에서 정확히 일치',()=>{
+  const sum=(arr,key)=>arr.reduce((total,p)=>total+p[key],0);
+  for(const qty of [1,3,5,10,50,157,999999])for(const route of ['auto','turn','mixed','mill']){
+    for(const input of [sample,shaft,{...sample,materialCost:0,setupCost:0,minutes:0},
+      {...sample,extra:7654,markup:13.25,setupCost:20001,minutes:43.62,taps:5,boss:true,cross:true},
+      {...shaft,minutes:0,materialCost:0,setupCost:3,holes:0,pockets:0}]){
+      const r=estimate({...input,route,vat:true},qty), {rows,low,high}=r.process;
+      assert.equal(sum(rows,'amount'),r.subtotal);
+      assert.equal(sum(rows,'low'),low);
+      assert.equal(sum(rows,'high'),high);
+      assert.equal(low,Math.round(r.subtotal*0.8));
+      assert.equal(high,Math.round(r.subtotal*1.2));
+      assert.equal(r.total,r.subtotal+Math.round(r.subtotal/10));
+      assert.equal(sum(rows.filter(p=>p.id==='turn'||p.id==='mill'),'amount'),r.machining*qty);
+      for(const p of rows){
+        if(p.parts.length)assert.equal(sum(p.parts,'amount'),p.amount);
+        assert.ok(p.low<=p.amount&&p.amount<=p.high);
+      }
+    }
+  }
+});
