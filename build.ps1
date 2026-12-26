@@ -1,0 +1,45 @@
+param([switch]$Test, [string]$Sdk = "")
+$ErrorActionPreference="Stop"
+Set-Location $PSScriptRoot
+if(-not $Sdk){
+    $Sdk=Join-Path $env:USERPROFILE ".nuget\packages\microsoft.web.webview2\1.0.2903.40"
+    if(!(Test-Path "$Sdk\lib\net462\Microsoft.Web.WebView2.Core.dll") -and !(Test-Path "$Sdk\lib\net45\Microsoft.Web.WebView2.Core.dll")){
+        $Sdk="C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\ModelBuilder"
+    }
+}
+$core=$Sdk
+if(Test-Path "$Sdk\lib\net462\Microsoft.Web.WebView2.Core.dll"){$core=Join-Path $Sdk 'lib\net462'}
+if(Test-Path "$Sdk\lib\net45\Microsoft.Web.WebView2.Core.dll"){$core=Join-Path $Sdk 'lib\net45'}
+$out=if($Test){"preview"}else{"Millnote"}
+[void](New-Item -ItemType Directory -Force -Path $out)
+Copy-Item "$core\Microsoft.Web.WebView2.Core.dll","$core\Microsoft.Web.WebView2.WinForms.dll","$Sdk\runtimes\win-x64\native\WebView2Loader.dll" -Destination $out -Force
+$meta=Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.*\Windows.winmd' | Sort-Object FullName -Descending | Select-Object -First 1
+$rt=Get-ChildItem "$env:SystemRoot\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\*\System.Runtime.WindowsRuntime.dll" | Select-Object -First 1
+$refs=@('/r:System.dll','/r:System.Core.dll','/r:System.Security.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Runtime.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll',"/r:$($rt.FullName)","/r:$($meta.FullName)","/r:$out\Microsoft.Web.WebView2.Core.dll","/r:$out\Microsoft.Web.WebView2.WinForms.dll")
+function Read-Source([string]$name){return [IO.File]::ReadAllText((Join-Path $PSScriptRoot $name),[Text.Encoding]::UTF8)}
+$html=Read-Source "index.html"
+foreach($n in "drawing.png","block.png"){
+    $html=$html.Replace("@@$n@@",[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $n))))
+}
+foreach($src in 'styles.css','pricing.js','extract.js','app.js','diagram.svg'){
+    $html=$html.Replace("@@$src@@",(Read-Source $src))
+}
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'bundle.html'),$html,[Text.Encoding]::UTF8)
+if($Test){$refs+=@('/define:TEST','/resource:smoke.js,test.js')}
+if(Test-Path 'mark.ico'){$refs+='/win32icon:mark.ico'}
+& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$out\Millnote.exe" /resource:bundle.html,app.html @refs Millnote.cs Router.cs RouterProbe.cs Ocr.cs
+if($LASTEXITCODE -ne 0){throw 'Build error'}
+if($Test){
+    [void](New-Item -ItemType Directory -Force "$out\test-data")
+    Copy-Item drawing.png "$out\test-data\ref.png"
+    Copy-Item ocrtest\test0.png "$out\test-data\demo.png"
+    if(Test-Path "$out\test-data\result.txt"){Remove-Item -LiteralPath "$out\test-data\result.txt"}
+    $r=Start-Process -FilePath "$out\Millnote.exe" -WindowStyle Hidden -PassThru
+    if(-not $r.WaitForExit(45000)){throw 'Timeout'}
+    $result=Get-Content "$out\test-data\result.txt" -Encoding UTF8
+    $result
+    if($result.Count -lt 14 -or ($result | Where-Object {$_ -notmatch "^PASS " -and $_.Trim()})){throw 'Integration tests failed'}
+}
+
+
+

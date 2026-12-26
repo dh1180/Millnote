@@ -1,0 +1,128 @@
+// node --test pricing.test.js
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+require('./pricing.js');
+const { materials, estimate } = globalThis.Pricing;
+
+const sample = Object.freeze({
+  material: 'SUS304', length: 120, width: 12, height: 8,
+  holes: 1, slots: 2, pockets: 1, taps: 0, faces: 2,
+  jig: true, curved: true, tolerance: 0.1, ra: 3.2,
+  hourly: 60000, markup: 0, vat: false
+});
+
+test('기존 예제의 원가 항목과 수량별 단가', () => {
+  for (const [q, unit] of [[1,101500],[5,49500],[10,43000],[50,37800]]) {
+    const r = estimate(sample, q);
+    assert.equal(r.weight, 0.19184256);
+    assert.equal(r.material, 4000);
+    assert.equal(r.setup, 65000);
+    assert.equal(r.minutes, 32.5);
+    assert.equal(r.machining, 32500);
+    assert.equal(r.unit, unit);
+    assert.equal(r.low, Math.round(unit*0.8));
+    assert.equal(r.high, Math.round(unit*1.2));
+    assert.equal(r.subtotal, unit*q);
+    assert.equal(r.total, unit*q);
+    assert.equal(r.vat, 0);
+    assert.ok(r.notes.length);
+  }
+});
+
+test('수동 원가, 시간, 원가 가산율, 추가비, 부가세와 단가 반올림', () => {
+  const s = { ...sample, materialCost: '1510', setupCost: 3002, minutes: '1.25',
+    hourly: 48000, markup: 10, extra: '250', vat: true };
+  const r = estimate(s, '3');
+  assert.equal(r.machining, 1000);
+  assert.equal(r.unit, Math.round((1510+3002/3+1000+250)*1.1));
+  assert.equal(r.subtotal, 12411);
+  assert.equal(r.vat, 1241);
+  assert.equal(r.total, 13652);
+  assert.equal(estimate({ ...sample, materialCost: 0, minutes: '0', setupCost: 0 }, 1).total, 0);
+});
+
+test('빈 수동 입력은 자동 계산으로 복귀', () => {
+  const normalized = { ...sample, materialCost: '', setupCost: null, minutes: '   ',
+    length: '120.0', width: '12', height: '8' };
+  assert.deepEqual(estimate(normalized, '1'), estimate(sample, 1));
+  assert.equal(estimate({material:'SUS304', length:120, width:12, height:8}).setup, 20000);
+});
+
+test('SM45C 단차 보스와 교차 유로의 시간, 후처리비, 주문당 셋업비', () => {
+  const block = {material:'SM45C',length:65,width:40,height:55,faces:4,
+    holes:1,taps:3,boss:true,cross:true,hourly:45000,extra:7500};
+  const r = estimate(block,1);
+  assert.equal(r.material,7100);
+  assert.equal(r.minutes,60.8);
+  assert.equal(r.machining,45600);
+  assert.equal(r.setup,48750);
+  assert.equal(r.unit,108950);
+  assert.equal(estimate(block,10).unit,65075);
+  assert.equal(estimate({...block,boss:false},1).minutes,39.8);
+  assert.equal(estimate({...block,cross:false},1).minutes,50.7);
+  assert.ok(r.notes.some(t => t.includes('보스')));
+  assert.ok(r.notes.some(t => t.includes('교차 유로')));
+});
+
+test('10개 소재 모두 양의 원가와 선택 수량에 따른 고정비 분산', () => {
+  assert.deepEqual(materials.map(m => m.id), ['SUS304','SUS316','AL6061','AL7075','S45C','SM45C','SS400','SS275','POM','C3604']);
+  for (const m of materials) {
+    const s = {...sample, material:m.id, vat:true};
+    let previous = Infinity;
+    for (const qty of [1,2,3,10,25,50,75,100,250,1000]) {
+      const r = estimate(s,qty);
+      assert.ok(r.weight > 0 && r.minutes > 0 && r.unit > 0);
+      assert.ok(r.unit <= previous);
+      assert.equal(r.total, r.subtotal + Math.round(r.subtotal / 10));
+      previous = r.unit;
+    }
+  }
+});
+
+test('가공 난이도, 셋업, 소재 및 시간당 비용 변화', () => {
+  const base = estimate(sample,1);
+  for (const changed of [{ra:0.8},{tolerance:0.02},{slots:3},{holes:2},
+    {taps:1},{pockets:2},{faces:3},{width:24},{material:'SUS316'}]) {
+    assert.ok(estimate({...sample,...changed},1).minutes > base.minutes);
+  }
+  assert.equal(estimate({...sample,curved:false},1).minutes,22.5);
+  assert.equal(estimate({...sample,jig:false},1).setup,35000);
+  assert.equal(estimate({...sample,hourly:120000},1).machining,65000);
+  assert.equal(estimate({...sample,hourly:120000},1).setup,130000);
+});
+
+test('입력 오류는 임의 견적 대신 명시적인 오류로 처리', () => {
+  for (const q of [0, -1, 1.5, Infinity, NaN, 'x', 1e16]) {
+    assert.throws(() => estimate(sample,q), RangeError);
+  }
+  for (const bad of [{material:'other'},{length:''},{height:-1},{width:null},
+    {width:Infinity},{width:1e200},{ra:0},{holes:1.2},{taps:-1},{markup:-1},
+    {faces:0},{setupCost:-100},{minutes:NaN},{extra:'bad'}]) {
+    assert.throws(() => estimate({...sample,...bad},1), RangeError);
+  }
+});
+
+test('public rates, round bar, supplier assumptions',()=>{
+ const s={...sample,hourly:Pricing.defaultHourly,barDiameter:15,floorSetup:true};
+ const r=estimate(s,1);
+ assert.equal(r.rate,6800); assert.equal(r.material,3200); assert.equal(r.unit,96638);
+ assert.equal(estimate({...s,material:'S45C'},1).rate,3000);
+ assert.throws(()=>estimate({...s,material:'SM45C'},1));
+ assert.throws(()=>estimate({...s,barDiameter:10},1));
+ assert.equal(estimate({...s,faces:1,jig:false},1).setup,20000);
+ assert.equal(estimate({...s,setupCost:0},1).setup,0);
+ assert.equal(estimate({...s,materialCost:5500},1).material,5500);
+});
+test('vendor quote calibration, independent of VAT',()=>{
+ for(let qty of [1,5,10,33,50]){
+  for(let s of [sample,{...sample,setupCost:38000,vat:true,markup:15,extra:2300}]){
+   let target=estimate({...s,hourly:71200},qty).subtotal;
+   const f=Pricing.calibrate(s,qty,target);
+   assert.equal(f.predicted,target);assert.equal(f.difference,0);
+  }
+ }
+ assert.throws(()=>Pricing.calibrate(sample,1,1));
+ assert.throws(()=>Pricing.calibrate({...sample,setupCost:0,minutes:0},1,4000));
+ assert.throws(()=>Pricing.calibrate(sample,1,-10));
+});
+
