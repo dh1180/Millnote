@@ -21,7 +21,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** Standalone JVM checks. Uses local test keys, a fake clock and an in-memory HTTPS transport. */
 public final class ApprovalTests {
     private static final String PICTURE = "data:image/jpeg;base64,/9j/AA==";
-    private static final String OK = "{\"model\":\"google/gemini-helium\",\"reasoning_effort\":\"high\",\"choices\":[{" +
+    private static final String OK = "{\"model\":\"google/gemini-helium\",\"reasoning_effort\":\"medium\",\"choices\":[{" +
         "\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"length\\\":120}\"}}]}";
     private static final String CODE = "A2C4E6001234";
     private static int checks, loads, calls;
@@ -38,7 +38,7 @@ public final class ApprovalTests {
         boolean closed;
         FakeConnection(URL url) {
             super(url);
-            vision = url.getPath().equals("/v2/drawing");
+            vision = url.getPath().equals("/v3/drawing");
         }
         @Override public OutputStream getOutputStream() { return sent; }
         @Override public InputStream getInputStream() {
@@ -125,7 +125,7 @@ public final class ApprovalTests {
     private static void race(Approval approval) throws Exception {
         reply = response("approved");
         approval.check(false, null);
-        delay("/v2/drawing");
+        delay("/v3/drawing");
         FutureTask<JSONObject> analysis = new FutureTask<>(() -> approval.analyze(PICTURE));
         new Thread(analysis).start();
         require(entered.await(2,TimeUnit.SECONDS), "drawing started");
@@ -138,7 +138,7 @@ public final class ApprovalTests {
             now += 15_000;
         } finally { resume.countDown(); }
         require(analysis.get(2,TimeUnit.SECONDS).getInt("length")==120, "successful drawing");
-        checkRequest(drawing, "/v2/drawing");
+        checkRequest(drawing, "/v3/drawing");
         drawingStatus = 402;
         int before = calls;
         try {

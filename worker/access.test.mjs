@@ -12,7 +12,7 @@ const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const token=()=>randomBytes(32).toString('hex');
 const digest=(role,key)=>createHash('sha256').update('millnote-'+role+':v1:'+key).digest('hex');
 const drawing={image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAwMCAO+/ZQAAAABJRU5ErkJggg=='};
-const request='/v1/access/request',status='/v1/access/status',draw='/v2/drawing';
+const request='/v1/access/request',status='/v1/access/status',draw='/v3/drawing';
 const list='/v1/admin/list',decide='/v1/admin/decide';
 const registration={name:'가공팀 1호기',platform:'windows'};
 const answer=()=>Response.json({model:MODEL,choices:[{finish_reason:'stop',message:{content:'{"material":"S45C","length":147}'}}]});
@@ -367,4 +367,11 @@ test('admin sees one redacted recent failure, diagnostics never block access',as
  db.exec('DROP TABLE drawing_failures');
  await check(503,draw,device,drawing);
  assert.equal((await devices()).items[0].status,'approved');
+});
+
+test('1.8 rejects medium, so retired route never spends credits',async t=>{
+  const {approve,check,device,provider}=fixture(t);
+  await approve();
+  assert.deepEqual(await check(426,'/v2/drawing',device,drawing),{error:'upgrade_required'});
+  assert.equal(provider.mock.callCount(),0);
 });

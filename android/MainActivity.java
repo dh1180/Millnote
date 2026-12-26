@@ -364,7 +364,7 @@ public final class MainActivity extends Activity {
                     !dimension(answer,"length",120) || !dimension(answer,"width",12) || !dimension(answer,"height",8))
                     throw new Notice("서버에 연결됐지만 재질이나 치수가 테스트 도면과 다릅니다. 실제 판독값도 검토해 주세요.");
                 return "연결 성공 · 테스트 이미지의 SUS304와 120 × 12 × 8 mm를 확인했습니다."
-                    +" · "+answer.getString("_usedModel")+" · 추론 높음";
+                    +" · "+answer.getString("_usedModel")+" · 추론 중간";
             case "ocr":
                 String image=args.optString("image");
                 if (image.startsWith("data:image/png;base64,") && image.length()<100000) {

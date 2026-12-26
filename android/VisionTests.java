@@ -19,9 +19,9 @@ import javax.net.ssl.HttpsURLConnection;
 public final class VisionTests {
     private static final String PASS = new String(new char[64]).replace('\0', 'a');
     private static final String PICTURE = "data:image/jpeg;base64,/9j/AA==";
-    private static final String OK = "{\"model\":\"google/gemini-helium\",\"reasoning_effort\":\"high\",\"choices\":[{" +
+    private static final String OK = "{\"model\":\"google/gemini-helium\",\"reasoning_effort\":\"medium\",\"choices\":[{" +
         "\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"length\\\":120,\\\"_usedModel\\\":\\\"forged\\\"," +
-        "\\\"reasoning_effort\\\":\\\"high\\\",\\\"cost\\\":10}\"}}]}";
+        "\\\"reasoning_effort\\\":\\\"medium\\\",\\\"cost\\\":10}\"}}]}";
     private static FakeConnection connection;
     private static String reply = OK;
     private static int code = 200;
@@ -73,7 +73,7 @@ public final class VisionTests {
             }
         } : null);
         JSONObject result = Vision.analyze(PICTURE, PASS);
-        check("https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v2/drawing"
+        check("https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v3/drawing"
             .equals(connection.getURL().toString()), "relay endpoint");
         check(calls == 1 && connection.closed && !connection.getInstanceFollowRedirects()
             && !connection.getUseCaches() && "POST".equals(connection.getRequestMethod()), "one POST without redirects or caches");
@@ -103,7 +103,7 @@ public final class VisionTests {
             reply = OK.replace("google/gemini-helium", model);
             refused(PICTURE, PASS, true, "reject wrong model " + model);
         }
-        for (Object effort : new Object[]{"low", "medium", "HIGH", "high ", true, 1, JSONObject.NULL, null}) {
+        for (Object effort : new Object[]{"low", "high", "MEDIUM", "medium ", true, 1, JSONObject.NULL, null}) {
             reply = new JSONObject(OK).put("reasoning_effort", effort).toString();
             refused(PICTURE, PASS, true, "reject missing or wrong effort " + effort);
         }

@@ -8,11 +8,11 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 static class Router {
     public const string Model = "google/gemini-helium";
-    public const string ReasoningEffort = "high";
+    public const string ReasoningEffort = "medium";
     // The paid endpoint is separate from older clients. Model, effort and
     // pricing settings belong to the relay, never to the drawing payload.
     internal const int TimeoutSeconds=135;
-    const string Endpoint = DeviceAccess.Origin+"/v2/drawing";
+    const string Endpoint = DeviceAccess.Origin+"/v3/drawing";
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect=false, UseCookies=false
     }) { Timeout=TimeSpan.FromSeconds(TimeoutSeconds), MaxResponseContentBufferSize=1024*1024 };

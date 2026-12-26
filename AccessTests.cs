@@ -163,7 +163,7 @@ static class AccessTests {
             var poll=access.Refresh(false,null);
             calls.Reply=()=>Task.FromResult(Response("sensitive",403));
             Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"drawing 403 clears lease",true);
-            Assert(calls.Route=="/v2/drawing" && calls.Body.Count==1 && (string)calls.Body["image"]==Image,
+            Assert(calls.Route=="/v3/drawing" && calls.Body.Count==1 && (string)calls.Body["image"]==Image,
                 "approved image uses same identity and fixed endpoint");
             delayed.SetResult(State("approved"));
             Reject(()=>poll.GetAwaiter().GetResult(),"old status cannot undo drawing denial",true);
@@ -190,7 +190,7 @@ static class AccessTests {
                 int count=calls.Count;
                 calls.Reply=()=>Task.FromResult(Response("sensitive",code));
                 Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"safe paid error "+code);
-                Assert(calls.Count==count+1 && calls.Route=="/v2/drawing","no paid retry or fallback on "+code);
+                Assert(calls.Count==count+1 && calls.Route=="/v3/drawing","no paid retry or fallback on "+code);
                 access.RequireApproval();
             }
             int beforeFailure=calls.Count;

@@ -1,4 +1,4 @@
-# Millnote 1.8
+# Millnote 1.9
 
 Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금액을 계산합니다. 한 견적에 도면을 최대 20장까지 추가하고, 부품별 수량과 단가를 조정한 뒤 합계를 PDF로 내보낼 수 있습니다.
 
@@ -6,15 +6,15 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 
 | 항목 | Windows | Android |
 |---|---|---|
-| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.8.apk` 설치 |
+| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.9.apk` 설치 |
 | 필수 구성 | .NET Framework 4.8과 [Microsoft Edge WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) | 최신 Android System WebView |
 | 도면 입력 | 파일 선택, Ctrl+O, 끌어놓기, Ctrl+V | 사진 또는 파일 선택 |
 | 사양 입력 | Windows 영어·한국어 OCR, 직접 입력, 선택적 AI 분석 | 직접 입력 또는 선택적 AI 분석 |
 | PDF 출력 | 저장 위치 선택 | 시스템 인쇄 창에서 **PDF로 저장** 선택 |
 
-**Android 기존 사용자**는 1.5~1.7을 삭제하지 않고 1.8을 덮어 설치하세요. 이 버전들은 앱 ID `com.millnote.vision`과 서명이 같습니다. 1.4 보관함은 자동 이전되지 않습니다. 기존 기록이 필요하면 이전 앱을 삭제하지 마세요.
+**Android 기존 사용자**는 1.5~1.8을 삭제하지 않고 1.9를 덮어 설치하세요. 이 버전들은 앱 ID `com.millnote.vision`과 서명이 같습니다. 1.4 보관함은 자동 이전되지 않습니다. 기존 기록이 필요하면 이전 앱을 삭제하지 마세요.
 
-**Windows 기존 사용자**는 1.8 ZIP을 새 폴더에 모두 풀고 기존과 같은 Windows 계정에서 실행하세요. 1.7에서 사용하던 승인과 보관함을 유지할 수 있습니다.
+**Windows 기존 사용자**는 1.9 ZIP을 새 폴더에 모두 풀고 기존과 같은 Windows 계정에서 실행하세요. 1.8에서 사용하던 승인과 보관함을 유지할 수 있습니다.
 
 ## 처음 사용하기
 
@@ -64,7 +64,7 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 
 ## AI 분석
 
-1.8은 OpenRouter의 [Gemini Helium](https://openrouter.ai/google/gemini-helium)을 **추론 높음**으로 요청합니다. **승인된 기기의 도면 분석과 연결 테스트는 관리자 계정의 OpenRouter 크레딧을 사용합니다.** 일괄 분석도 전송한 이미지마다 과금됩니다. 응답을 적용하지 않거나 전송 후 앱을 종료해도 비용이 발생할 수 있습니다. 승인 확인과 수동 견적 계산은 모델을 호출하지 않습니다.
+1.9는 OpenRouter의 [Gemini Helium](https://openrouter.ai/google/gemini-helium)을 추론 수준 **중간**으로 요청합니다. **승인된 기기의 도면 분석과 연결 테스트는 관리자 계정의 OpenRouter 크레딧을 사용합니다.** 일괄 분석도 전송한 이미지마다 과금됩니다. 응답을 적용하지 않거나 전송 후 앱을 종료해도 비용이 발생할 수 있습니다. 승인 확인과 수동 견적 계산은 모델을 호출하지 않습니다.
 
 1. 도면을 불러오고 **AI 분석**을 누르면 바로 판독합니다. 사용자 키 입력이나 모델 설정은 필요 없습니다. 외부 전송이 허용된 도면만 사용하세요. 선택한 이미지는 Cloudflare의 Millnote 중계 서버를 거쳐 OpenRouter와 모델 제공사로 전송됩니다. 견적 계산과 저장은 기기에서 처리합니다.
 2. **AI 분석 결과 확인**에서 원본과 대조한 항목만 선택하고 **선택한 값 적용**을 누르세요. 수량, 시간당 단가, 마감비는 자동 판독으로 바뀌지 않습니다.
@@ -73,19 +73,20 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 
 잔액이 부족하거나 결제 한도에 도달하면 402, 요청이 몰리면 429가 표시될 수 있습니다. 유료 요청은 자동 재시도하지 않으며 다른 모델로 전환하지 않습니다. 관리자는 OpenRouter에서 키별 사용 한도를 관리할 수 있습니다.
 
-1.8 분석 중 서버가 감지한 마지막 제공사·응답 오류는 기기별로 한 건만 D1에 덮어씁니다. 관리자 페이지에는 최근 24시간 이내의 오류 시각, HTTP 상태와 원인 코드만 표시합니다. 성공 후에도 직전 오류는 표시될 수 있습니다. 기기 레코드 삭제 시 함께 삭제됩니다. 도면, 모델 답변과 공급자 오류 원문은 진단에 저장하지 않습니다.
+1.9 분석 중 서버가 감지한 마지막 제공사·응답 오류는 기기별로 한 건만 D1에 덮어씁니다. 관리자 페이지에는 최근 24시간 이내의 오류 시각, HTTP 상태와 원인 코드만 표시합니다. 성공 후에도 직전 오류는 표시될 수 있습니다. 기기 레코드 삭제 시 함께 삭제됩니다. 도면, 모델 답변과 공급자 오류 원문은 진단에 저장하지 않습니다.
 
 ## 운영 및 빌드 설정
 
-- [중계 서버](worker/worker.mjs)의 `POST /v2/drawing`은 승인된 기기에서 PNG 또는 JPEG 이미지 데이터 URL 하나만 받습니다. 서버가 `google/gemini-helium`과 `reasoning.effort=high`를 지정하며 클라이언트가 모델, 단가, 프롬프트를 변경할 수 없습니다. 응답의 `reasoning_effort`는 서버 요청 설정입니다. 추론 본문은 앱으로 보내지 않습니다.
+- [중계 서버](worker/worker.mjs)의 `POST /v3/drawing`은 승인된 기기에서 PNG 또는 JPEG 이미지 데이터 URL 하나만 받습니다. 서버가 `google/gemini-helium`과 `reasoning.effort=medium`를 지정하며 클라이언트가 모델, 단가, 프롬프트를 변경할 수 없습니다. 응답의 `reasoning_effort`는 서버 요청 설정입니다. 추론 본문은 앱으로 보내지 않습니다.
 - 유료 분석은 Worker 환경 변수 `HELIUM_ENABLED`를 문자열 `true`로 설정해야 작동합니다. 설정을 제거하거나 `false`로 바꾸면 유료 분석이 중지됩니다. 기존 승인 상태는 유지됩니다.
-- [공급자 단가 상한](https://openrouter.ai/docs/guides/routing/provider-selection)은 입력 100만 토큰당 1.50달러, 출력 100만 토큰당 7.50달러입니다. 추론을 포함해 출력은 최대 16,384토큰입니다. 모두 사용하면 출력 비용은 최대 0.12288달러이고 입력 비용은 별도입니다. 한도에 도달해 결과가 잘리면 견적에 적용하지 않습니다. 서버 응답 제한 시간은 115초, 앱의 응답 대기 시간은 135초입니다.
-- 1.7에서 사용하는 `POST /v1/drawing`은 기존 무료 Gemma 4 31B만 요청하며 모든 단가 상한이 0입니다. 이 경로는 1.8의 유료 경로로 연결되지 않습니다. 두 경로 모두 동일한 기기 승인 검사와 요청 제한을 적용합니다.
+- [공급자 단가 상한](https://openrouter.ai/docs/guides/routing/provider-selection)은 입력 100만 토큰당 1.50달러, 출력 100만 토큰당 7.50달러입니다. 추론을 포함해 출력은 최대 8,192토큰입니다. 모두 사용하면 출력 비용은 최대 0.06144달러이고 입력 비용은 별도입니다. 한도에 도달해 결과가 잘리면 견적에 적용하지 않습니다. 서버 응답 제한 시간은 115초, 앱의 응답 대기 시간은 135초입니다.
+- 1.8은 추론 높음 응답만 허용합니다. 기존 `/v2/drawing`은 과금 전 426으로 중단되므로 AI 분석 전에 1.9로 업데이트하세요.
+- 1.7에서 사용하는 `POST /v1/drawing`은 기존 무료 Gemma 4 31B만 요청하며 모든 단가 상한이 0입니다. 이 경로는 1.9의 유료 경로로 연결되지 않습니다. 두 경로 모두 동일한 기기 승인 검사와 요청 제한을 적용합니다.
 - Cloudflare Workers에서 `worker/worker.mjs`를 진입점으로 `access.mjs`와 `admin.mjs`를 함께 배포합니다. D1에 [스키마](worker/schema.sql)를 적용하고 `DB`로 연결합니다. 상태 변경과 조회는 같은 기본 데이터베이스에서 수행합니다.
 - `OPENROUTER_API_KEY`는 Worker 비밀값으로 설정하세요. `LIMIT`와 `GATE`는 서로 다른 네임스페이스에 각각 60초당 20회의 속도 제한을 설정합니다. 전자는 AI 호출 전체에, 후자는 기기별 상태 확인·분석과 IP별 신청·인증 실패에 사용합니다.
 - 관리자 키는 안전한 난수 32바이트를 소문자 64자리 16진수로 변환한 값입니다. 원본은 관리자만 보관하고 `ADMIN_HASH`에는 UTF-8 문자열 `millnote-admin:v1:` 뒤에 키를 공백 없이 이어 붙인 값의 SHA-256 해시를 소문자 16진수로 넣습니다. 유출 또는 분실 시 새 키를 만들고 서버의 해시를 교체하세요. 기존 기기별 승인 내역은 유지됩니다.
 - 앱의 기기 인증값은 첫 실행 시 생성하며 Android Keystore 또는 Windows DPAPI로 보호합니다. `POST /v1/access/request`는 최초 신청만 등록하며 `POST /v1/access/status`는 등록 내역을 조회합니다. 관리자 전용 `POST /v1/admin/list`와 `POST /v1/admin/decide`는 별도 인증을 사용합니다. 모든 인증값은 HTTPS Authorization 헤더로만 전송합니다.
-- `GET /health`는 1.8의 모델, 추론 설정과 유료 분석 설정 여부를 보여 줍니다. 실제 잔액이나 공급자 응답까지 확인하지 않습니다. 운영 주소를 바꾸면 `Access.cs`와 `android/Approval.java`의 주소를 함께 변경하세요. 앱에 관리자·OpenRouter 키를 포함하거나 로그, 저장소에 인증값, 서명 파일, 사용자 도면을 남기지 마세요.
+- `GET /health`는 1.9의 모델, 추론 설정과 유료 분석 설정 여부를 보여 줍니다. 실제 잔액이나 공급자 응답까지 확인하지 않습니다. 운영 주소를 바꾸면 `Access.cs`와 `android/Approval.java`의 주소를 함께 변경하세요. 앱에 관리자·OpenRouter 키를 포함하거나 로그, 저장소에 인증값, 서명 파일, 사용자 도면을 남기지 마세요.
 
 ## 빌드 및 테스트
 
@@ -116,7 +117,7 @@ Windows에서 PowerShell 7, JDK 17, Android SDK Platform 35, Android SDK Build-T
 pwsh -File .\android\build.ps1
 ```
 
-서명된 APK는 `android/out/Millnote-1.8.apk`에 생성됩니다. 기본 설정은 `android/private/vision`에서 Windows 사용자별 서명 프로필을 만듭니다. 기존 1.5~1.7 설치본을 업데이트하려면 같은 서명 키가 필요합니다. PKCS#12 파일이 있으면 아래 명령으로 지정하고 암호를 입력하세요. 키 별칭은 `millnote`입니다.
+서명된 APK는 `android/out/Millnote-1.9.apk`에 생성됩니다. 기본 설정은 `android/private/vision`에서 Windows 사용자별 서명 프로필을 만듭니다. 기존 1.5~1.8 설치본을 업데이트하려면 같은 서명 키가 필요합니다. PKCS#12 파일이 있으면 아래 명령으로 지정하고 암호를 입력하세요. 키 별칭은 `millnote`입니다.
 
 ```powershell
 pwsh -File .\android\build.ps1 -Keystore "D:\secure\Millnote-Vision.p12"

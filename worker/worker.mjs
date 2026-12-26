@@ -1,14 +1,14 @@
 import {access,approved,configured} from './access.mjs';
 // Keep the inference endpoint independent of client prompts and model choices.
 export const MODEL = 'google/gemini-helium';
-const EFFORT='high';
+const EFFORT='medium';
 const helium={
   model:MODEL,
   accepted:/^google\/gemini-helium(?:-20261218)?$/,
   timeout:115000,
   settings:{
-    // High reasoning shares the completion budget with the final drawing JSON.
-    max_tokens:16384,reasoning:{effort:EFFORT,exclude:true},
+    // Medium reasoning shares the completion budget with the final drawing JSON.
+    max_tokens:8192,reasoning:{effort:EFFORT,exclude:true},
     provider:{require_parameters:true,allow_fallbacks:false,
       max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}}
   }
@@ -145,7 +145,9 @@ const service = {
     let gate;
     try{gate=await access(request,url,env)}catch{return error(503,'access_unavailable')}
     if(gate instanceof Response)return gate;
-    const profile=url.pathname==='/v1/drawing'?legacy:url.pathname==='/v2/drawing'?helium:null;
+    // 1.8 rejects any response other than high. Stop before sending a billable request.
+    if(url.pathname==='/v2/drawing')return error(426,'upgrade_required');
+    const profile=url.pathname==='/v1/drawing'?legacy:url.pathname==='/v3/drawing'?helium:null;
     if(!gate?.hash||!profile||!env.OPENROUTER_API_KEY||!env.LIMIT)return error(503);
     if(profile===helium&&!enabled)return error(503,'paid_analysis_disabled');
     const canSend=()=>approved(env.DB,gate.hash);

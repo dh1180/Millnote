@@ -21,11 +21,11 @@ static class RouterTests {
         const string jpeg="data:image/jpeg;base64,/9j/";
         string example=new string('a',64);
         Assert(Router.Model=="google/gemini-helium","single pinned model");
-        Assert(Router.ReasoningEffort=="high","require high reasoning effort");
-        Assert(Router.TimeoutSeconds==135,"allow for high reasoning time");
+        Assert(Router.ReasoningEffort=="medium","require medium reasoning effort");
+        Assert(Router.TimeoutSeconds==135,"allow for medium reasoning time");
         using(var request=Router.Request(image,example)) {
             Assert(request.Method==HttpMethod.Post && request.RequestUri.AbsoluteUri==
-                "https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v2/drawing","fixed HTTPS drawing endpoint");
+                "https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v3/drawing","fixed HTTPS drawing endpoint");
             Assert(request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter==example,
                 "device bearer in header");
             var body=request.Content.ReadAsStringAsync().Result;
@@ -50,7 +50,7 @@ static class RouterTests {
         Assert(Router.ErrorMessage(403).Contains("권한"),"access revoked");
         Assert(Router.ErrorMessage(413).Contains("크기"),"upload too large");
         var sample=js.Serialize(new {material="SM45C",length=65,taps=3,boss=true,note="안내",
-            _usedModel="spoof",model="spoof",reasoning_effort="high",price=1,quantity=4});
+            _usedModel="spoof",model="spoof",reasoning_effort="medium",price=1,quantity=4});
         Func<string,string,string,string> envelope=(model,content,finish)=>js.Serialize(
             new {model=model,reasoning_effort=Router.ReasoningEffort,choices=new[]{new{finish_reason=finish,message=new {content=content}}}});
         var valid=Router.Parse(envelope(Router.Model,sample,"stop"));
@@ -64,8 +64,8 @@ static class RouterTests {
         }
         var settings=js.Deserialize<Dict>(envelope(Router.Model,sample,"stop"));
         settings.Remove("reasoning_effort");
-        Reject(()=>Router.Parse(js.Serialize(settings)),"missing effort even when content says high");
-        foreach(var effort in new object[]{null,"","low","medium","HIGH","high ",true,new {effort="high"}}) {
+        Reject(()=>Router.Parse(js.Serialize(settings)),"missing effort even when content says medium");
+        foreach(var effort in new object[]{null,"","low","high","MEDIUM","medium ",true,new {effort="medium"}}) {
             settings["reasoning_effort"]=effort;
             Reject(()=>Router.Parse(js.Serialize(settings)),"reject malformed or mismatched effort");
         }
@@ -77,9 +77,9 @@ static class RouterTests {
         error["error"]="upstream failed";
         Reject(()=>Router.Parse(js.Serialize(error)),"response includes error");
         Reject(()=>Router.Parse(envelope(Router.Model,sample,"length")),"truncated response");
-        Reject(()=>Router.Parse(js.Serialize(new {model=Router.Model,reasoning_effort="high",
+        Reject(()=>Router.Parse(js.Serialize(new {model=Router.Model,reasoning_effort="medium",
             choices=new[]{new {finish_reason="stop",error="failed",message=new {content=sample}}}})),
             "choice-level error blocks the result");
-        Reject(()=>Router.Parse(js.Serialize(new {model=Router.Model,reasoning_effort="high",choices=new object[0]})),"empty choices");
+        Reject(()=>Router.Parse(js.Serialize(new {model=Router.Model,reasoning_effort="medium",choices=new object[0]})),"empty choices");
     }
 }
