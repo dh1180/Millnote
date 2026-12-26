@@ -171,3 +171,28 @@ test('no replays or alternate models on credit, provider or timeout errors for 1
   f.mock.restore();
  }
 });
+
+test('single complete drawing only, never guess or join reasoning into facts',()=>{
+ const parts=[{type:'text',text:'[{"length":'},{type:'text',text:'120}]'}];
+ for(const input of [parts,'```json\n[{"length":120}]\n```']){
+   assert.deepEqual(JSON.parse(sanitize(answer(input)).choices[0].message.content),{length:120});
+ }
+ for(const bad of [[...parts,{type:'reasoning',text:'secret'}],'[{"length":1},{"length":2}]','```json\n{"length":1}','[{"length":1}']){
+   assert.throws(()=>sanitize(answer(bad)));
+ }
+});
+
+test('diagnose provider failures without replaying or forwarding upstream details',async t=>{
+ for(const [http,data,status,reason] of [
+   [502,{},503,'provider_502'],[200,{error:{code:503}},503,'provider_503'],
+   [200,{choices:[{error:{code:408}}]},504,'timeout'],[200,answer('{}'),422,'empty'],
+   [200,answer('{"length":1}',MODEL,'length'),502,'length'],[200,answer('private'),502,'invalid_json']
+ ]){
+   const f=t.mock.method(globalThis,'fetch',async()=>Response.json(data,{status:http}));
+   const r=await worker.fetch(req(),env);
+   assert.equal(r.status,status);
+   assert.deepEqual(await r.json(),{error:reason});
+   assert.equal(f.mock.callCount(),1);
+   f.mock.restore();
+ }
+});

@@ -11,3 +11,11 @@ CREATE TABLE IF NOT EXISTS devices (
   version INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS device_status ON devices(status);
+
+-- At most one fixed diagnostic per installation. No image or provider text.
+CREATE TABLE IF NOT EXISTS drawing_failures (
+  device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+  occurred INTEGER NOT NULL,
+  http_status INTEGER NOT NULL,
+  reason TEXT NOT NULL CHECK(length(reason) BETWEEN 1 AND 40)
+);

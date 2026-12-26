@@ -388,6 +388,15 @@ dialog .actions button{min-height:44px;flex:1}
     const tr=el('tr');
     const person=el('td',null,'person'),request=el('td',null,'requestCode');
     person.append(el('bdi',row.name),el('small',platform(row)));
+    const f=row.failure;
+    if(f){
+      const causes={length:'추론·출력 토큰 한도 도달',empty:'판독 항목 없음',invalid_json:'결과 JSON 형식 오류',
+        filtered:'제공사 응답 제한',timeout:'응답 시간 초과',upstream_failed:'OpenRouter 연결 실패',
+        decode_failed:'OpenRouter 응답 해석 실패',unexpected_model:'모델 불일치',unexpected_effort:'추론 설정 불일치',
+        result:'응답 미완료',provider_error:'제공사 처리 실패',provider_limit:'제공사 요청 한도',
+        provider_402:'잔액 또는 결제 한도',provider_403:'제공사 요청 거부'};
+      person.append(el('small','최근 분석 오류 '+when(f.occurred)+' · '+f.http_status+' · '+(causes[f.reason]||f.reason)));
+    }
     request.append(el('code',code(row)));
     const state=el('td',null,'state');
     state.append(el('span',labels[row.status],'status '+row.status));
