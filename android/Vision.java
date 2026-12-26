@@ -1,6 +1,7 @@
 package com.millnote.vision;
 
 import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,12 +13,17 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** A drawing-only relay. The bridge cannot choose an endpoint, prompt, model or price. */
 final class Vision {
-    static final String MODEL = "google/gemma-4-31b-it:free";
-    private static final String ENDPOINT = Approval.ORIGIN + "/v1/drawing";
+    static final String MODEL = "google/gemini-helium";
+    static final String REASONING_EFFORT = "high";
+    private static final String ENDPOINT = Approval.ORIGIN + "/v2/drawing";
     private static final String PNG = "data:image/png;base64,";
     private static final String JPEG = "data:image/jpeg;base64,";
     private static final int MAX_IMAGE = 18_000_000;
     private static final int MAX_RESPONSE = 1_048_576;
+    private static final String[] DRAWING_FIELDS = {
+        "material", "length", "width", "height", "holes", "slots", "pockets", "taps",
+        "tolerance", "ra", "boss", "cross", "curved", "faces", "jig", "note"
+    };
 
     private Vision() {}
     static final class Failure extends Exception {
@@ -32,7 +38,7 @@ final class Vision {
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15_000);
-            conn.setReadTimeout(100_000);
+            conn.setReadTimeout(135_000);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setUseCaches(false);
@@ -53,7 +59,7 @@ final class Vision {
             }
             return parse(reply.toString("UTF-8"));
         } catch (SocketTimeoutException timeout) {
-            throw new Failure("AI 응답 대기 시간이 초과됐습니다. 잠시 후 다시 시도하세요.");
+            throw new Failure("분석 응답 대기 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
         } finally { conn.disconnect(); }
     }
 
@@ -73,20 +79,32 @@ final class Vision {
         return ("{\"image\":\"" + image + "\"}").getBytes(StandardCharsets.US_ASCII);
     }
 
+    private static JSONObject readObject(String text) throws Exception {
+        JSONTokener reader = new JSONTokener(text);
+        Object value = reader.nextValue();
+        if (!(value instanceof JSONObject) || reader.nextClean() != 0) throw new IOException();
+        return (JSONObject) value;
+    }
+
     private static JSONObject parse(String reply) throws Failure {
         try {
-            JSONObject response = new JSONObject(reply);
-            if (!MODEL.equals(response.opt("model")) || response.has("error")) throw new IOException();
+            JSONObject response = readObject(reply);
+            // Confirm the relay's requested effort independently of the generated content.
+            if (!MODEL.equals(response.opt("model")) || !REASONING_EFFORT.equals(response.opt("reasoning_effort"))
+                    || response.has("error")) throw new IOException();
             JSONObject choice = response.getJSONArray("choices").getJSONObject(0);
-            if (!"stop".equals(choice.opt("finish_reason"))) throw new IOException();
+            if (choice.has("error") || !"stop".equals(choice.opt("finish_reason"))) throw new IOException();
             Object content = choice.getJSONObject("message").get("content");
             if (!(content instanceof String)) throw new IOException();
-            JSONObject spec = new JSONObject((String) content);
-            spec.remove("_usedModel");
+            JSONObject generated = readObject((String) content);
+            JSONObject spec = new JSONObject();
+            for (String field : DRAWING_FIELDS) {
+                if (!generated.isNull(field)) spec.put(field, generated.get(field));
+            }
             if (spec.length() == 0) throw new IOException();
             return spec.put("_usedModel", MODEL);
         } catch (Exception e) {
-            throw new Failure("고정 모델의 도면 판독 결과를 확인할 수 없습니다. 사양을 직접 입력하거나 다시 시도하세요.");
+            throw new Failure("Gemini Helium의 모델 설정 또는 분석 결과를 확인할 수 없어 사양을 적용하지 않았습니다.");
         }
     }
 
@@ -95,12 +113,20 @@ final class Vision {
         switch (code) {
             case 401: case 403:
                 return new Failure(Approval.REQUIRED);
-            case 402: case 429:
-                detail = "무료 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요."; break;
-            case 400: case 413: case 415: case 422:
-                detail = "이미지 형식이나 크기를 확인하고 도면 영역만 잘라서 다시 시도하세요."; break;
-            case 502: case 503: case 504:
-                detail = "지금은 무료 분석을 사용할 수 없습니다. 잠시 후 다시 시도하세요."; break;
+            case 402:
+                detail = "OpenRouter 잔액이 부족하거나 결제 한도에 도달했습니다. 관리자에게 문의하세요."; break;
+            case 429:
+                detail = "분석 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요."; break;
+            case 400: case 413: case 415:
+                detail = "도면 형식과 이미지 크기를 확인하세요."; break;
+            case 422:
+                detail = "도면 사양을 읽지 못했습니다. 더 선명한 도면을 사용하세요."; break;
+            case 404: case 503:
+                detail = "지금 Gemini Helium을 사용할 수 없습니다. 관리자에게 문의하세요."; break;
+            case 502:
+                detail = "Gemini Helium의 분석 결과를 확인할 수 없습니다. 관리자에게 문의하세요."; break;
+            case 504:
+                detail = "Gemini Helium 응답 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다."; break;
             default:
                 detail = "분석 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.";
         }

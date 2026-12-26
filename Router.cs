@@ -7,17 +7,23 @@ using System.Web.Script.Serialization;
 using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 static class Router {
-    public const string Model = "google/gemma-4-31b-it:free";
-    const string Endpoint = DeviceAccess.Origin+"/v1/drawing";
+    public const string Model = "google/gemini-helium";
+    public const string ReasoningEffort = "high";
+    // The paid endpoint is separate from older clients. Model, effort and
+    // pricing settings belong to the relay, never to the drawing payload.
+    internal const int TimeoutSeconds=135;
+    const string Endpoint = DeviceAccess.Origin+"/v2/drawing";
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect=false, UseCookies=false
-    }) { Timeout=TimeSpan.FromSeconds(100), MaxResponseContentBufferSize=1024*1024 };
+    }) { Timeout=TimeSpan.FromSeconds(TimeoutSeconds), MaxResponseContentBufferSize=1024*1024 };
 
     public static string ErrorMessage(int code) {
         string why=code==401||code==403?"앱의 분석 권한을 확인할 수 없습니다. 최신 배포본을 사용하세요.":
-            code==402?"무료 분석을 사용할 수 없습니다. 잠시 후 다시 시도하세요.":
-            code==429?"무료 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요.":
-            code==404||code==502||code==503||code==504?"지금 무료 Gemma 모델을 사용할 수 없습니다. 잠시 후 다시 시도하세요.":
+            code==402?"OpenRouter 잔액이 부족하거나 결제 한도에 도달했습니다. 관리자에게 문의하세요.":
+            code==429?"분석 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요.":
+            code==404||code==503?"지금 Gemini Helium을 사용할 수 없습니다. 관리자에게 문의하세요.":
+            code==502?"Gemini Helium의 분석 결과를 확인할 수 없습니다. 관리자에게 문의하세요.":
+            code==504?"Gemini Helium 응답 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.":
             code==400||code==413||code==415?"도면 형식과 이미지 크기를 확인하세요.":
             code==422?"도면 사양을 읽지 못했습니다. 더 선명한 도면을 사용하세요.":"잠시 후 다시 시도하세요.";
         return "AI 분석 오류 "+code+" · "+why;
@@ -58,9 +64,12 @@ static class Router {
         var js = new JavaScriptSerializer { RecursionLimit=16 };
         try {
             var answer=js.Deserialize<Dict>(text);
-            if(answer.ContainsKey("error") || (string)answer["model"]!=Model) throw new FormatException();
+            // Only the relay envelope can attest to the requested settings.
+            // Generated drawing text must never supply the model or effort.
+            if(answer.ContainsKey("error") || (string)answer["model"]!=Model ||
+               (string)answer["reasoning_effort"]!=ReasoningEffort) throw new FormatException();
             var first=(Dict)((System.Collections.IList)answer["choices"])[0];
-            if((string)first["finish_reason"]!="stop") throw new FormatException();
+            if(first.ContainsKey("error") || (string)first["finish_reason"]!="stop") throw new FormatException();
             var content=(string)((Dict)first["message"])["content"];
             var parsed=js.Deserialize<Dict>(content);
             var fields=new Dict();
@@ -73,7 +82,7 @@ static class Router {
             fields["_usedModel"]=Model;
             return fields;
         } catch {
-            throw new ApplicationException("Gemma 분석 결과를 확인할 수 없습니다. 원본 해상도를 확인하고 다시 시도하세요.");
+            throw new ApplicationException("Gemini Helium의 모델 설정 또는 분석 결과를 확인할 수 없어 사양을 적용하지 않았습니다.");
         }
     }
 
@@ -82,16 +91,23 @@ static class Router {
     }
 
     internal static async Task<Dict> Send(HttpClient client,DeviceAccess access,string image) {
-        using(var msg=access.DrawingRequest(image))
-        using(var resp=await client.SendAsync(msg).ConfigureAwait(false)) {
-            int code=(int)resp.StatusCode;
-            if(code==401 || code==403) {
-                access.Invalidate();
-                throw new ApplicationException(DeviceAccess.Required);
+        // Never replay a paid request after a timeout or transport failure.
+        try {
+            using(var msg=access.DrawingRequest(image))
+            using(var resp=await client.SendAsync(msg).ConfigureAwait(false)) {
+                int code=(int)resp.StatusCode;
+                if(code==401 || code==403) {
+                    access.Invalidate();
+                    throw new ApplicationException(DeviceAccess.Required);
+                }
+                access.RequireApproval();
+                if(code!=200) throw new ApplicationException(ErrorMessage(code));
+                return Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
-            access.RequireApproval();
-            if(code!=200) throw new ApplicationException(ErrorMessage(code));
-            return Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
+        } catch(OperationCanceledException) {
+            throw new ApplicationException("분석 응답 대기 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
+        } catch(HttpRequestException) {
+            throw new ApplicationException("분석 서버 연결이 끊겼습니다. 인터넷 연결을 확인하세요. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
         }
     }
 }

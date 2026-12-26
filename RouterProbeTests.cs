@@ -37,7 +37,7 @@ static class RouterProbeTests
 
         string json = serializer.Serialize(new { material = "SUS304", length = 120, width = 12.0m, height = 8 });
         var valid = Router.Parse(serializer.Serialize(new {
-            model = Router.Model, choices = new[] { new { finish_reason = "stop", message = new { content = json } } }
+            model = Router.Model, reasoning_effort = Router.ReasoningEffort, choices = new[] { new { finish_reason = "stop", message = new { content = json } } }
         }));
         RouterProbe.Validate(valid);
         Check(true, "parsed material and three dimensions");

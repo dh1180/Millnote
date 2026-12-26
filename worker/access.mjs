@@ -6,7 +6,8 @@ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Re
 const json=(data,status=200)=>Response.json(data,{status,headers});
 const fail=status=>json({error:'access_denied'},status);
 const positive=n=>Number.isSafeInteger(n)&&n>0;
-const routes=new Set(['/v1/admin/list','/v1/admin/decide','/v1/access/status','/v1/access/request','/v1/drawing']);
+const drawingRoutes=new Set(['/v1/drawing','/v2/drawing']);
+const routes=new Set(['/v1/admin/list','/v1/admin/decide','/v1/access/status','/v1/access/request',...drawingRoutes]);
 
 async function digest(domain,token){
   const bytes=await crypto.subtle.digest('SHA-256',utf8.encode('millnote-'+domain+':v1:'+token));
@@ -77,7 +78,7 @@ export async function access(request,url,env){
     return fail(await limit('invalid:'+ip)?401:429);
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail(415);
   const hash=admin?null:await digest('device',token);
-  if(path==='/v1/drawing'){
+  if(drawingRoutes.has(path)){
     if(!await limit('drawing:'+hash))return fail(429);
     return await approved(env.DB,hash)?{hash}:fail(403);
   }

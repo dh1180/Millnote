@@ -21,7 +21,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** Standalone JVM checks. Uses local test keys, a fake clock and an in-memory HTTPS transport. */
 public final class ApprovalTests {
     private static final String PICTURE = "data:image/jpeg;base64,/9j/AA==";
-    private static final String OK = "{\"model\":\"google/gemma-4-31b-it:free\",\"choices\":[{" +
+    private static final String OK = "{\"model\":\"google/gemini-helium\",\"reasoning_effort\":\"high\",\"choices\":[{" +
         "\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"length\\\":120}\"}}]}";
     private static final String CODE = "A2C4E6001234";
     private static int checks, loads, calls;
@@ -38,7 +38,7 @@ public final class ApprovalTests {
         boolean closed;
         FakeConnection(URL url) {
             super(url);
-            vision = url.getPath().equals("/v1/drawing");
+            vision = url.getPath().equals("/v2/drawing");
         }
         @Override public OutputStream getOutputStream() { return sent; }
         @Override public InputStream getInputStream() {
@@ -125,16 +125,29 @@ public final class ApprovalTests {
     private static void race(Approval approval) throws Exception {
         reply = response("approved");
         approval.check(false, null);
-        delay("/v1/drawing");
+        delay("/v2/drawing");
         FutureTask<JSONObject> analysis = new FutureTask<>(() -> approval.analyze(PICTURE));
         new Thread(analysis).start();
         require(entered.await(2,TimeUnit.SECONDS), "drawing started");
         try {
-            approval.check(false, null);
-            require(!analysis.isDone() && approval.approved(), "poll during long analysis");
+            for (int i = 0; i < 4; i++) {
+                now += 25_000;
+                approval.check(false, null);
+                require(!analysis.isDone() && approval.approved(), "poll during long analysis");
+            }
+            now += 15_000;
         } finally { resume.countDown(); }
         require(analysis.get(2,TimeUnit.SECONDS).getInt("length")==120, "successful drawing");
-        checkRequest(drawing, "/v1/drawing");
+        checkRequest(drawing, "/v2/drawing");
+        drawingStatus = 402;
+        int before = calls;
+        try {
+            approval.analyze(PICTURE);
+            throw new AssertionError("402 accepted");
+        } catch (Vision.Failure payment) {
+            require(payment.getMessage().contains("잔액") && approval.approved() && calls == before + 1,
+                "balance error preserves approval without retry");
+        }
         delay("/v1/access/status");
         FutureTask<Boolean> poll = new FutureTask<>(() -> {
             try { approval.check(false, null); return true; }

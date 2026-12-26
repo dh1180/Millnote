@@ -163,7 +163,7 @@ static class AccessTests {
             var poll=access.Refresh(false,null);
             calls.Reply=()=>Task.FromResult(Response("sensitive",403));
             Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"drawing 403 clears lease",true);
-            Assert(calls.Route=="/v1/drawing" && calls.Body.Count==1 && (string)calls.Body["image"]==Image,
+            Assert(calls.Route=="/v2/drawing" && calls.Body.Count==1 && (string)calls.Body["image"]==Image,
                 "approved image uses same identity and fixed endpoint");
             delayed.SetResult(State("approved"));
             Reject(()=>poll.GetAwaiter().GetResult(),"old status cannot undo drawing denial",true);
@@ -181,11 +181,34 @@ static class AccessTests {
 
             relay.Reply=()=>Task.FromResult(State("approved"));
             Read(access);
-            string success=Json.Serialize(new {model=Router.Model,
+            string success=Json.Serialize(new {model=Router.Model,reasoning_effort=Router.ReasoningEffort,
                 choices=new[]{new{finish_reason="stop",message=new {content="{\"length\":120}"}}}});
             calls.Reply=()=>Task.FromResult(Response(success));
             var data=Router.Send(drawing,access,Image).GetAwaiter().GetResult();
             Assert((int)data["length"]==120 && calls.Count==3,"reapproved drawing responds once");
+            foreach(int code in new[]{302,402,429,502,503,504}) {
+                int count=calls.Count;
+                calls.Reply=()=>Task.FromResult(Response("sensitive",code));
+                Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"safe paid error "+code);
+                Assert(calls.Count==count+1 && calls.Route=="/v2/drawing","no paid retry or fallback on "+code);
+                access.RequireApproval();
+            }
+            int beforeFailure=calls.Count;
+            calls.Reply=()=>{throw new TaskCanceledException("sensitive");};
+            Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"paid timeout safely handled");
+            calls.Reply=()=>{throw new HttpRequestException("sensitive");};
+            Reject(()=>Router.Send(drawing,access,Image).GetAwaiter().GetResult(),"safe paid transport failure");
+            Assert(calls.Count==beforeFailure+2,"no paid retry on uncertain transport status");
+
+            var slow=new TaskCompletionSource<HttpResponseMessage>();
+            calls.Reply=()=>slow.Task;
+            var paid=Router.Send(drawing,access,Image);
+            for(int i=0;i<4;i++) { now+=25000; Read(access); }
+            now+=15000;
+            slow.SetResult(Response(success));
+            var done=paid.GetAwaiter().GetResult();
+            Assert((string)done["_usedModel"]==Router.Model && calls.Count==beforeFailure+3,
+                "approval polling supports a 115 second analysis without replay");
         }
     }
 }

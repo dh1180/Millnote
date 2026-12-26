@@ -1,19 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{allowedImage,MODEL,requestBody,sanitize,providerDelay} from './worker.mjs';
+import worker,{allowedImage,MODEL,legacy,requestBody,sanitize,providerDelay} from './worker.mjs';
 
 const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAwMCAO+/ZQAAAABJRU5ErkJggg==';
-const env={ADMIN_HASH:'1'.repeat(64),DB:{prepare:()=>({bind:()=>({first:async()=>({status:'approved'})})})},GATE:{limit:async()=>({success:true})},OPENROUTER_API_KEY:'sk-or-dummy',LIMIT:{limit:async()=>({success:true})}};
+const env={HELIUM_ENABLED:'true',ADMIN_HASH:'1'.repeat(64),DB:{prepare:()=>({bind:()=>({first:async()=>({status:'approved'})})})},GATE:{limit:async()=>({success:true})},OPENROUTER_API_KEY:'sk-or-dummy',LIMIT:{limit:async()=>({success:true})}};
 const answer=(content='{"material":"SUS304","length":120}',model=MODEL,finish_reason='stop')=>({
  model,choices:[{finish_reason,message:{content}}]
 });
-const req=(data={image},overrides={})=>{
+const req=(data={image},overrides={},route='/v2/drawing')=>{
  const body=JSON.stringify(data);
- return new Request('https://example.invalid/v1/drawing',{method:'POST',body,
+ return new Request('https://example.invalid'+route,{method:'POST',body,
   headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(body.length),Authorization:'Bearer '+'2'.repeat(64),...overrides}});
 };
-test('model, temperature and prices are pinned',()=>{
- const b=requestBody(image);
+const oldRequest=()=>req({image},{},'/v1/drawing');
+test('legacy requests are pinned to free Gemma',()=>{
+ const b=requestBody(image,legacy);
  assert.equal(b.model,'google/gemma-4-31b-it:free');
  assert.equal(b.temperature,0);
  assert.deepEqual(b.provider,{allow_fallbacks:false,max_price:{prompt:0,completion:0,request:0,image:0}});
@@ -30,7 +31,7 @@ test('unprovisioned or unauthenticated requests do not reach inference',async()=
  assert.equal((await worker.fetch(req({image},{Authorization:'Bearer bad'}),env)).status,401);
 });
 test('block malformed inputs, oversized payloads and prompt or model overrides',async()=>{
- for(const body of [{image,model:'other'},{image,prompt:'other'},null,{image:'file:'},{}])assert.equal((await worker.fetch(req(body),env)).status,400);
+ for(const body of [{image,model:'other'},{image,prompt:'other'},{image,reasoning:{effort:'low'}},{image,provider:{}},{image,max_tokens:1},null,{image:'file:'},{}])assert.equal((await worker.fetch(req(body),env)).status,400);
  assert.equal((await worker.fetch(req({image},{'Content-Type':'text/plain'}),env)).status,415);
  assert.equal((await worker.fetch(req({image},{'Content-Length':'18000101'}),env)).status,413);
 });
@@ -38,7 +39,7 @@ test('throttle before sending',async()=>{
  assert.equal((await worker.fetch(req(),{...env,LIMIT:{limit:async()=>({success:false})}})).status,429);
 });
 test('normalize canonical model ID and keep only drawing fields',()=>{
- const value=sanitize(answer('{"length":120,"hourly":2,"qty":300,"note":"검토","meta":{}}','google/gemma-4-31b-it-20260402'));
+ const value=sanitize(answer('{"length":120,"hourly":2,"qty":300,"note":"검토","meta":{}}','google/gemini-helium-20261218'));
  assert.equal(value.model,MODEL);
  assert.deepEqual(JSON.parse(value.choices[0].message.content),{length:120,note:'검토'});
 });
@@ -81,20 +82,20 @@ test('Retry-After seconds and dates are honored without unbounded waits',()=>{
  assert.equal(providerDelay('invalid'),null);
  assert.equal(providerDelay(null),4500);
 });
-test('transient provider saturation gets one retry with same model and same image',async t=>{
+test('legacy transient provider saturation gets one retry with same model and same image',async t=>{
  const calls=[];
  const f=t.mock.method(globalThis,'fetch',async(url,opts)=>{
   calls.push(opts.body);
-  return calls.length===1?Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}}):Response.json(answer());
+  return calls.length===1?Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}}):Response.json(answer(undefined,legacy.model));
  });
- const r=await worker.fetch(req(),env);
+ const r=await worker.fetch(oldRequest(),env);
  assert.equal(r.status,200);
  assert.equal(calls[0],calls[1]);
  assert.equal(f.mock.callCount(),2);
 });
 test('provider still busy stops after two attempts',async t=>{
  const f=t.mock.method(globalThis,'fetch',async()=>Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}}));
- const r=await worker.fetch(req(),env);
+ const r=await worker.fetch(oldRequest(),env);
  assert.equal(r.status,429);
  assert.deepEqual(await r.json(),{error:'provider_limit'});
  assert.equal(f.mock.callCount(),2);
@@ -111,4 +112,62 @@ test('no retry for daily, per-minute, unknown and embedded 429 limits',async t=>
   f.mock.restore();
  }
  assert.equal(count,4);
+});
+
+test('1.8 pins Gemini Helium High, a bounded budget and strict provider routing',()=>{
+ const b=requestBody(image);
+ assert.equal(b.model,'google/gemini-helium');
+ assert.deepEqual(b.reasoning,{effort:'high',exclude:true});
+ assert.equal(b.max_tokens,8192);
+ assert.deepEqual(b.provider,{allow_fallbacks:false,require_parameters:true,
+   max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}});
+ assert.equal(b.models,undefined);
+ assert.equal(b.response_format.type,'json_object');
+ assert.equal(b.messages[1].content[0].image_url.url,image);
+ assert.throws(()=>sanitize(answer(undefined,legacy.model)),/unexpected model/);
+ assert.throws(()=>sanitize(answer(undefined,MODEL),legacy),/unexpected model/);
+ assert.throws(()=>sanitize({...answer(),reasoning_effort:'medium'}),/unexpected effort/);
+});
+
+test('send only public usage counters, normalized model and the requested effort',()=>{
+ const data=answer();
+ data.choices[0].message.reasoning='private';
+ data.usage={cost:0.012,prompt_tokens:75,completion_tokens:88,completion_tokens_details:{reasoning_tokens:56},private:'secret'};
+ const r=sanitize(data);
+ assert.equal(r.reasoning_effort,'high');
+ assert.deepEqual(r.usage,{cost:0.012,prompt_tokens:75,completion_tokens:88,reasoning_tokens:56});
+ assert.doesNotMatch(JSON.stringify(r),/private|secret/);
+});
+
+test('paid calls require explicit server enablement and never leak to legacy requests',async t=>{
+ const upstream=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.deepEqual(JSON.parse(opts.body),requestBody(image,legacy));
+  return Response.json(answer(undefined,legacy.model));
+ });
+ for(const flag of [undefined,'false','yes']){
+  const disabled={...env,HELIUM_ENABLED:flag};
+  assert.equal((await worker.fetch(req(),disabled)).status,503);
+  assert.equal((await (await worker.fetch(new Request('https://example.invalid/health'),disabled)).json()).ready,false);
+ }
+ assert.equal(upstream.mock.callCount(),0);
+ for(const flag of ['true','false']){
+  const r=await worker.fetch(oldRequest(),{...env,HELIUM_ENABLED:flag});
+  assert.equal(r.status,200);
+  assert.equal((await r.json()).model,legacy.model);
+ }
+ assert.equal(upstream.mock.callCount(),2);
+});
+
+test('no replays or alternate models on credit, provider or timeout errors for 1.8',async t=>{
+ for(const [status,code] of [[402,402],[200,402],[429,429],[504,504]]){
+  const f=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   assert.equal(JSON.parse(opts.body).reasoning.effort,'high');
+   return Response.json({error:{code,metadata:{provider_name:'private'}}},{status,headers:{'Retry-After':'1'}});
+  });
+  const r=await worker.fetch(req(),env);
+  assert.equal(r.status,code);
+  assert.doesNotMatch(await r.text(),/private/);
+  assert.equal(f.mock.callCount(),1);
+  f.mock.restore();
+ }
 });
