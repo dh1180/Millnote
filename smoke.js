@@ -4,7 +4,24 @@
  try{
  await call('capture',{name:'main'});
  assert(current.r.total===405750 && current.r.unit===40575,'1st example');
+ assert($('breakdown').innerText.includes('311,460원') && $('breakdown').querySelectorAll('.operations .line').length===5,'MCT breakdown with individual operations');
  await pdf();
+ await preset(3);
+ assert(current.r.total===132500 && state.image.startsWith('data:image/png;'),'shaft demo and raster');
+ assert($('breakdown').innerText.includes('52,500원')&&$('breakdown').innerText.includes('42,500원'),'turn and mill assigned once');
+ preparePrint();
+ assert($('print').querySelectorAll('.processTable tbody tr').length===4 && $('print').textContent.includes('키홈')&&$('print').textContent.includes('106,000 ~ 159,000원'),'shaft process print');
+ $('print').replaceChildren();
+ fill({turnShare:'100'});change();
+ assert(!current&&$('save').disabled&&$('pdf').disabled,'invalid split blocks output');
+ fill({turnShare:'60',turnText:'선반 <b>검사</b>',processRange:false});change();
+ assert($('breakdown').textContent.includes('<b>검사</b>')&&!$('breakdown').querySelector('.interval'),'escape process title and hide ranges');
+ await $('save').onclick();
+ const processItem=(await call('list')).find(it=>it.name===presets[3].name);
+ load({});await restore([processItem]);
+ assert(read().turnShare==='60'&&read().route==='mixed'&&current.r.process.rows[1].amount===57000,'process history');
+ await call('delete',{id:processItem.id});
+ preset(1);
  $('costTab').click();$('calibrate').click();$('vendorNet').value='460000';$('vendorNet').oninput();
  assert(!$('modalActions').lastChild.disabled,'net calibration preview');$('modalActions').lastChild.click();
  assert(Math.abs(current.r.subtotal-460000)<=10,'calibration applied');
@@ -102,7 +119,8 @@ assert(refused&&(await call('status')).model===visionModel,'client cannot switch
  assert(jobs.length===20&&$('modal').open&&totals().total===5409090,'cap batch at 20');
  closeDialog();jobs.forEach((j,i)=>j.name=(String(i+1)+'번 시험용 '+'가나다라마바사'.repeat(7)).slice(0,50));
  prepareGroupPrint(totals());
- assert($('print').querySelectorAll('.printSheet').length===3&&$('print').querySelectorAll('tbody tr').length===20,'paginated quote');
+ assert($('print').querySelectorAll('.printSheet').length===3&&$('print').querySelectorAll('.printSheet tbody tr').length===20,'paginated quote');
+ assert($('print').querySelectorAll('.processSheet').length===10&&$('print').querySelectorAll('.processTable').length===20,'all 20 process tables');
  await call('pdf',{test:'multi'});$('print').replaceChildren();
  load({spec:presets[1].spec});await importFiles([file(2)]);
  assert(jobs.length===2&&totals().total===540909,'retain a manual item on append');

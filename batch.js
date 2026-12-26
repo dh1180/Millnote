@@ -176,7 +176,7 @@ $('batchDetails').onclick=()=>{
   return `<button class="sample detailRow" data-row="${i}"><b>${i+1}. ${esc(j.name)}</b>
   <small>${r?esc(summary(j.spec))+'<br>'+num(j.spec.qty)+'개 × '+won(r.unit)+(j.spec.vat?' + VAT '+won(r.vat):' · VAT 별도'):'사양 확인 필요'}</small>
   <strong>${r?won(r.total):'입력하러 가기'}</strong></button>`
- }).join('')+(t.ok?`<div class="box">공급가액 ${won(t.net)} · 적용 VAT ${won(t.vat)}<br><b>총 ${won(t.total)}</b></div>`:'<p>모든 품목의 사양과 합계 범위를 확인하세요.</p>'));
+ }).join('')+(t.ok?`<div class="box">공급가액 ${won(t.net)} · 적용 VAT ${won(t.vat)}<br><b>총 ${won(t.total)}</b></div>${processSummary(t.rows)}`:'<p>모든 품목의 사양과 합계 범위를 확인하세요.</p>'));
  document.querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>{closeDialog();focusJob(+b.dataset.row)})
 };
 $('save').onclick=async()=>{
@@ -237,11 +237,12 @@ async function history(){
 }
 $('historyBtn').onclick=history;
 function prepareGroupPrint(t){
+ $('print').classList.remove('compactPrint');
  const perPage=7,pages=Math.ceil(jobs.length/perPage),date=new Date().toLocaleDateString('ko-KR');
  $('print').innerHTML=Array.from({length:pages},(_,page)=>{
   const start=page*perPage,group=jobs.slice(start,start+perPage);
   return `<div class="printSheet"><div class="line"><h1>통합 가공 견적서</h1><b>Millnote　 /　 ${date}</b></div>
-   <p>3축 MCT　 /　 총 ${jobs.length}개 품목　 /　 금액 단위 원　 /　 ${page+1} ⁄ ${pages}</p>
+   <p>공정별 내역 별첨　 /　 총 ${jobs.length}개 품목　 /　 금액 단위 원　 /　 ${page+1} ⁄ ${pages}</p>
    <table><thead><tr><th>품목 · 외형 치수</th><th>수량</th><th>단가</th><th>공급가액</th><th>VAT</th><th>합계</th></tr></thead><tbody>${group.map((j,i)=>{
     const s=j.spec,r=t.rows[start+i];
     return `<tr><td><b>${start+i+1}. ${esc(j.name)}</b><br>${esc(summary(s))}</td><td>${num(s.qty)}</td><td>${num(r.unit)}</td><td>${num(r.subtotal)}</td><td>${s.vat?num(r.vat):'별도'}</td><td><b>${num(r.total)}</b></td></tr>`
@@ -249,7 +250,7 @@ function prepareGroupPrint(t){
    ${page+1===pages?`<div class="bill"><p>공급가액　${won(t.net)}</p><p>적용 VAT　${won(t.vat)}</p><div class="box">전체 합계　 ${won(t.total)}</div></div>`:''}
    <p class="foot">품목마다 셋업비를 적용했습니다. VAT 별도 품목은 부가세를 더하지 않았습니다.<br>입력 사양과 가정 단가에 따른 참고 견적입니다. 발주 전 도면, 공차, 소재 수급과 작업 시간을 확인하세요.</p>
   </div>`
- }).join('')
+ }).join('')+groupProcessPrint(jobs,t.rows)
 }
 $('pdf').onclick=pdf;
 preset(1);

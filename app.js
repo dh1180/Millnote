@@ -63,8 +63,8 @@ const schema={
 const flags={curved:'곡면 정삭',jig:'전용 지그',boss:'단차 보스',cross:'교차 유로'};
 const overrides=['materialCost','setupCost','minutes','barDiameter'];
 const fieldNames={material:'재질',...Object.fromEntries(Object.entries(schema).map(([k,v])=>[k,v[0]])),...flags};
-const all=[...Object.keys(fieldNames),'vat','qty','memo','range','floorSetup'];
-const base={material:'',length:'',width:'',height:'',holes:0,slots:0,pockets:0,taps:0,faces:1,tolerance:0.1,ra:3.2,extra:0,hourly:Pricing.defaultHourly,barDiameter:'',floorSetup:true,markup:0,materialCost:'',setupCost:'',minutes:'',qty:1,range:false,vat:false,memo:'',curved:false,jig:false,boss:false,cross:false};
+const all=[...Object.keys(fieldNames),'vat','qty','memo','range','floorSetup','route','turnShare','millText','turnText','processRange'];
+const base={route:'auto',turnShare:'',millText:'',turnText:'',processRange:true,material:'',length:'',width:'',height:'',holes:0,slots:0,pockets:0,taps:0,faces:1,tolerance:0.1,ra:3.2,extra:0,hourly:Pricing.defaultHourly,barDiameter:'',floorSetup:true,markup:0,materialCost:'',setupCost:'',minutes:'',qty:1,range:false,vat:false,memo:'',curved:false,jig:false,boss:false,cross:false};
 function input(k){
  const [title,unit,min,max,step='any']=schema[k];
  return `<label>${title}<span class="input"><input id="${k}" type="number" min="${min}" max="${max}" step="${step}" ${k==='barDiameter'?'placeholder="각재"':overrides.includes(k)?'placeholder="자동"':'required placeholder="입력"'}><em>${unit}</em></span></label>`
@@ -75,7 +75,8 @@ $('checks').innerHTML=Object.entries(flags).map(([k,label])=>`<label class="chec
 $('rates').innerHTML=['hourly','markup',...overrides].map(input).join('');
 const presets=[null,
  {name:'반원형 가이드 바',filename:'Guide_bar.png',spec:{material:'SUS304',length:120,width:12,height:8,holes:1,slots:2,pockets:1,faces:2,curved:true,jig:true,barDiameter:15,qty:10},note:'설명용 예제입니다. Ø15 환봉을 기준으로 계산했습니다. 재질과 홈 R값, 카운터보어 규격은 원본 CAD로 확인하세요. 개략도는 형상 설명용입니다.'},
- {name:'교차 유로 블록',filename:'Flow_block.png',spec:{material:'SM45C',length:65,width:40,height:55,holes:1,taps:3,faces:4,boss:true,cross:true,extra:7500},note:'예제 기준 Ø24/20 단차 보스와 M12×1.5 탭 3곳입니다. 관통 보어 1개, 셋업 4방향, 마감비 7,500원은 계산 가정입니다. 교차부 버 제거와 세척을 확인하세요.'}];
+ {name:'교차 유로 블록',filename:'Flow_block.png',spec:{material:'SM45C',length:65,width:40,height:55,holes:1,taps:3,faces:4,boss:true,cross:true,extra:7500},note:'예제 기준 Ø24/20 단차 보스와 M12×1.5 탭 3곳입니다. 관통 보어 1개, 셋업 4방향, 마감비 7,500원은 계산 가정입니다. 교차부 버 제거와 세척을 확인하세요.'},
+ {name:'플랜지 축 Ø59 × 147',filename:'Shaft_demo.png',spec:{material:'S45C',length:147,width:59,height:59,barDiameter:65,holes:5,pockets:1,faces:2,boss:true,route:'mixed',turnShare:55.263,turnText:'외경 단차 · M12×1.25 나사 · Ø28.5 끼워맞춤부',millText:'키홈 · PCD 41 카운터보어 4곳 · 핀홀',materialCost:12500,setupCost:25000,hourly:60000,minutes:95},note:'공정 배분 설명용 예제입니다. 가정한 시간은 선반 52.5분, 밀링 42.5분입니다. 소재비와 셋업비는 직접 입력한 예시 금액입니다. 열처리·도금은 제외했습니다.'}];
 let state={}, dirty=false, busy=false, current=null, active='spec';
 const read=()=>Object.fromEntries(all.map(k=>[k,$(k).type=='checkbox'?$(k).checked:$(k).value]));
 function fill(spec){for(const k of all)if(Object.hasOwn(spec,k)){if($(k).type=='checkbox')$(k).checked=!!spec[k];else $(k).value=spec[k]??''}}
@@ -91,23 +92,20 @@ function row(a,b){return `<div class="line"><span>${a}</span><b>${b}</b></div>`}
 function calculate(){
  $('barDiameter').disabled=busy||!Pricing.bars[$('material').value];
  const s=read(),q=Number(s.qty);
+ updateProcessOptions(s);
  $('unitHead').textContent=s.range?'단가 ±20% (VAT 별도)':'단가 (VAT 별도)';
  current=null;
  try{
   if(!s.material || !s.width || !s.height || !s.length)throw Error('재질과 길이·폭·두께를 입력하세요.');
   if(!$('qty').checkValidity()||!q)throw Error('수량은 1~999,999 사이 정수로 입력하세요.');
   for(const k in schema)if(!$(k).checkValidity())throw Error(fieldNames[k]+' 입력값을 확인하세요.');
+  if(s.route==='mixed'&&!$('turnShare').checkValidity())throw Error('공정 세부 설정에서 선반 비중을 확인하세요.');
   const r=Pricing.estimate(s,q),auto=Pricing.estimate({...s,minutes:'',materialCost:'',setupCost:''},q);
   const compare=[...new Set([1,5,10,50,q])].sort((a,b)=>a-b).map(n=>[n,Pricing.estimate(s,n)]);
   current={s,q,r,compare};
   $('total').textContent=num(r.total);
   $('unit').textContent=`개당 ${won(r.unit)}  ·  ${num(q)}개  ·  ${s.vat?'VAT '+won(r.vat)+' 포함':'VAT 별도'}`;
-  $('duration').textContent=`개당 ${num(r.minutes)}분 가공`;
-  const costs=[['소재비',r.material*q,'#2a61db'],['가공비',r.machining*q,'#4db6b1'],['셋업 · 지그비',r.setup,'#f2af54','1회'],['마감 · 추가비',Number(s.extra)*q,'#9f8ae4']];
-  const markup=r.subtotal-costs.reduce((p,a)=>p+a[1],0);
-  $('stripe').innerHTML=costs.filter(c=>c[1]).map(c=>`<div style="flex:${c[1]};background:${c[2]}" title="${c[0]} ${won(c[1])}"></div>`).join('');
-  $('breakdown').innerHTML=costs.map(([k,n,c,u])=>row(`<i style="background:${c}"></i>${k} ${u?'<small>'+u+'</small>':''}`,won(n))).join('')+(markup?row(+s.markup?'가산액 · 단가 반올림':'단가 반올림',won(markup)):'')+
-  `<div class="divider">${row('공급가액',won(r.subtotal))}${s.vat?row('부가세 (10%)',won(r.vat)):''}</div>`;
+  showProcesses(s,r);
   $('tierRows').innerHTML=compare.map(([n,o])=>`<tr data-q="${n}" tabindex="0" class="${n===q?'pick':''}"><td>${num(n)}개</td><td>${(s.range?num(o.low)+'~'+won(o.high):won(o.unit))}</td><td>${won(o.subtotal)}</td></tr>`).join('');
   $('auto').textContent=`${auto.diameter?'환봉 Ø'+auto.diameter:'각재 가정'} · ${num(auto.rate)}원/kg · 소재 ${won(auto.material)}/개 (${auto.weight.toFixed(3)} kg), 셋업 ${won(auto.setup)}, 가공 ${num(auto.minutes)}분/개. 직접 입력한 값이 우선합니다. 환봉은 SUS304·S45C 전용입니다.`;
   $('warnings').textContent=[state.note,...r.notes].filter(Boolean).join(' ')||'실제 공차, 모따기, 후처리 및 공구 접근 방향을 확인하세요.';
@@ -115,6 +113,7 @@ function calculate(){
   $('total').textContent='—';$('unit').textContent=e.message;$('duration').textContent='';$('stripe').replaceChildren();$('breakdown').textContent='필수 항목을 채우면 견적이 계산됩니다.';$('tierRows').replaceChildren();
   $('auto').textContent=e.message;$('warnings').textContent=state.note||'재질과 외형 치수를 먼저 확인하세요.';
  }
+ $('jumpProcess').hidden=!current;
  refreshBatch();
 }
 $('tierRows').onclick=e=>{let tr=e.target.closest('tr');if(tr)setQty(+tr.dataset.q)};
@@ -130,7 +129,15 @@ function stage(reset=true){
  $('status').textContent=state.status;$('evidence').hidden=!state.image;
  if(reset)fit();calculate()
 }
+async function loadShaft(){
+ lock('예제 준비 중');
+ try{
+  const image=await normalize('data:image/svg+xml;charset=utf-8,'+encodeURIComponent($('shaftArt').textContent.trim()),true);
+  lock('');load({...presets[3],sample:3,image,status:'설명용 개략도 · 선반과 밀링을 함께 적용한 예제입니다.'})
+ }catch(e){lock('');fail(e)}
+}
 function preset(index,original=false){
+ if(index===3)return loadShaft();
  const p=presets[index];load({...p,sample:index,image:examples[index],diagram:index===1&&!original,status:original?'내장 예제 파일과 일치해 저장된 예시 사양을 적용했습니다.':'‘도면 추가’에서 이미지, PDF, DWG를 함께 선택할 수 있습니다.'})
 }
 function replace(next){
@@ -139,8 +146,8 @@ function replace(next){
  dialog('현재 견적을 바꿀까요?','<p>저장하지 않은 모든 품목의 변경 내용은 사라집니다.</p>',[cancel,['변경 내용 버리기',()=>{closeDialog();return next()},'primary']]);
 }
 $('samples').onclick=()=>{
- dialog('예제 도면 선택',presets.slice(1).map((p,i)=>`<button class="sample" id="demo${i+1}">${i+1}. ${p.name}<small>${p.spec.material} · ${p.spec.length} × ${p.spec.width} × ${p.spec.height} mm &nbsp; / &nbsp; ${i?'단차 보스, 교차 유로':'장공, 곡면, 전용 지그'}</small></button>`).join('')+'<p>설명용 예제입니다. 불러오면 해당 예제의 임률과 사양이 적용됩니다.</p>');
- [1,2].forEach(i=>$('demo'+i).onclick=()=>replace(()=>preset(i)))
+ dialog('예제 도면 선택',presets.slice(1).map((p,i)=>`<button class="sample" id="demo${i+1}">${i+1}. ${p.name}<small>${p.spec.material} · ${p.spec.length} × ${p.spec.width} × ${p.spec.height} mm &nbsp; / &nbsp; ${['장공, 곡면, 전용 지그','단차 보스, 교차 유로','선반 + 밀링, 키홈, 나사'][i]}</small></button>`).join('')+'<p>설명용 예제입니다. 불러오면 해당 예제의 임률과 사양이 적용됩니다.</p>');
+ [1,2,3].forEach(i=>$('demo'+i).onclick=()=>replace(()=>preset(i)))
 };
 $('original').onclick=()=>{state.diagram=!state.diagram;stage()};
 $('create').onclick=()=>replace(()=>load({}));
@@ -225,10 +232,12 @@ function review(result,position=''){
 }
 $('formula').onclick=()=>{
  const s=read(),m=Pricing.materials.find(o=>o.id===s.material);
- dialog('견적 산출 기준',`<p>3축 MCT 소량 가공용 가정입니다. 소재 시세나 실제 CAM 시간을 조회하지 않습니다.</p><div class="box">개당 단가 = (소재비 + 가공비 + 마감비 + 셋업비 ÷ 수량) × (1 + 가산율 ÷ 100)<br>공급가액 = 원 단위 반올림한 단가 × 수량</div>
+ dialog('견적 산출 기준',`<p>소량 가공용 가정입니다. 소재 시세나 실제 CAM 시간을 조회하지 않습니다.</p><div class="box">개당 단가 = (소재비 + 가공비 + 마감비 + 셋업비 ÷ 수량) × (1 + 가산율 ÷ 100)<br>공급가액 = 원 단위 반올림한 단가 × 수량</div>
  <p><b>소재</b>　길이 + 6 mm, 각재 단면 (폭 + 4) × (높이 + 4) 또는 환봉 단면 πD²/4 기준입니다. ${m?m.id+' '+num(current?.r.rate??m.rate)+'원/kg':'재질별 예시 단가'}에 절단비 2,000원을 더해 백 원 단위로 반올림합니다.</p>
  <p><b>셋업</b>　기본 20분, 추가 방향마다 15분, 전용 지그 30분에 시간당 가공비를 적용합니다. 최초 셋업 최소비가 켜져 있으면 주문당 최소 2만 원입니다. 직접 입력한 셋업비가 우선합니다.</p>
  <p><b>개당 가공</b>　기본 4분에 외형과 면수, 일반 홀 1.5분, 장공 3분, 포켓 4분, 탭 2.5분, 곡면 10분, 보스 25분, 교차 유로 12분을 반영한 뒤 재질·공차·거칠기에 따라 보정합니다. 탭 홀은 일반 홀에서 제외하세요.</p>
+ <p><b>공정 구분</b>　자동은 환봉 지름을 입력하고 폭과 높이가 같을 때 외형·보스를 선반으로, 나머지 형상을 밀링으로 나눕니다. 그 외에는 밀링으로 계산합니다. 실제 경로가 다르면 가공 방식을 직접 선택하세요.</p>
+ <p><b>공정 금액</b>　기존 3축 MCT 기준 총 가공비를 작업별 기준 시간에 비례해 나눕니다. 선반과 밀링을 함께 선택하면 선반 비중을 직접 지정할 수 있습니다. 추가 밀링 형상이 없을 때 복합 가공을 지정하면 기본 비중은 각 50%입니다. 공정별 범위는 공급가액 ±20% 가정이며 가격 조사는 아닙니다.</p>
  <p><b>수량</b>　셋업비만 나눕니다. ±20%는 계산 단가를 단순히 위아래로 조정한 가정이며 시장가격 범위를 뜻하지 않습니다. 다수 동시 세팅 시 단가 설정에서 실제 시간을 입력하세요. VAT 선택 시 공급가액의 10%를 더합니다.</p>`)
 };
 function summary(s){return `${s.material} · ${s.length} × ${s.width} × ${s.height} mm`}
@@ -236,22 +245,16 @@ function preparePrint(){
  const {s,r,q,compare}=current;
  const table=(heads,rows)=>`<table><thead><tr>${heads.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(cols=>'<tr>'+cols.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table>`;
  const extras=Object.keys(flags).filter(k=>s[k]).map(k=>flags[k]).join(' · ');
- const diff=r.subtotal-(r.material+r.machining+Number(s.extra))*q-r.setup;
+
+ $('print').classList.toggle('compactPrint',s.memo.length>120 || r.process.rows.length>=6);
  $('print').innerHTML=`<div class="line"><h1>가공 견적서</h1><b>Millnote　 /　 ${new Date().toLocaleDateString('ko-KR')}</b></div>
  <h2 style="white-space:normal;overflow-wrap:anywhere">${esc(state.name)}</h2>
- <p>3축 MCT　 /　${esc(summary(s))}　 /　${q}개</p>
+ <p>${processName(r)}　 /　${esc(summary(s))}　 /　${q}개</p>
  <p>일반 홀 ${s.holes} · 장공 ${s.slots} · 포켓 ${s.pockets} · 탭 ${s.taps} · 셋업 ${s.faces}면 · ±${s.tolerance} mm · Ra ${s.ra} µm　${extras}</p>
  <div class="box">예상 합계　 ${won(r.total)}　　 <small>${s.vat?'VAT 포함':'VAT 별도'}　/　개당 ${won(r.unit)} (공급가)</small></div>
- <h2>산출 내역</h2>
+ <h2>공정별 예상 견적　<small>${num(q)}개 · VAT 별도</small></h2>
  <p>시간당 ${won(s.hourly)} · ${r.diameter?'환봉 Ø'+r.diameter+' mm':'각재'} · ${s.materialCost!==''?'소재비 직접 입력':'소재 '+won(r.rate)+'/kg'} · ${s.setupCost!==''?'셋업비 직접 입력':s.floorSetup?'최초 셋업 최소 2만 원':'셋업 시간 기준'}</p>
- ${table(['항목','기준','금액'],[
- ['소재비',won(r.material)+' × '+num(q)+'개',won(r.material*q)],
- ['가공비',r.minutes+'분/개 · '+won(r.machining)+' × '+num(q)+'개',won(r.machining*q)],
- ['셋업 · 지그비','주문당 1회',won(r.setup)],
- ['마감 · 추가비',won(s.extra)+' × '+num(q)+'개',won(s.extra*q)],
- ...(diff?[['가산액 및 단가 반올림',s.markup+'%',won(diff)]]:[]),
- ['공급가액',won(r.unit)+' × '+num(q)+'개',won(r.subtotal)],
- ...(s.vat?[['부가세','10%',won(r.vat)]]:[])])}
+ ${processPrint(s,r)}
  <h2>수량별 견적 비교　<small>VAT 별도</small></h2>
  ${table(['수량',s.range?'단가 ±20% 가정':'개당 단가','기준 공급가액'],compare.map(([n,o])=>[num(n)+'개',s.range?num(o.low)+' ~ '+won(o.high):won(o.unit),won(o.subtotal)]))}
  ${s.memo?'<h2>작업 메모</h2><p>'+esc(s.memo)+'</p>':''}
