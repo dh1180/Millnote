@@ -12,7 +12,17 @@
  $('range').click();assert($('tierRows').innerText.includes('32,460~48,690원'),'sensitivity view');
 $('range').click();
 await settings();
-assert($('model').value==='google/gemini-4-neon','Gemini Neon default and migrated Flash profile');
+assert($('modelMode').value==='auto'&&$('model').value==='openrouter/free'&&$('manualModel').hidden,'migrate Neon to free automatic routing');
+$('toast').hidden=true;await call('capture',{name:'free'});
+$('modelMode').value='manual';$('modelMode').onchange();
+assert(!$('manualModel').hidden,'free custom model input');
+$('model').value='vendor/drawing:free';$('model').oninput();
+await call('config',{model:$('model').value,key:'',remember:false});
+assert((await call('status')).model==='vendor/drawing:free','save free model');
+let refused=false;try{await call('config',{model:'google/gemini-4-neon',key:'',remember:false})}catch(e){refused=true}
+assert(refused&&(await call('status')).model==='vendor/drawing:free','native config rejects paid model without overwriting');
+$('modelMode').value='auto';$('modelMode').onchange();
+assert($('model').value==='openrouter/free','return to free auto');
 $('token').value="placeholder-test-not-a-secret";
 $('remember').checked=true;
 await call('config',{model:$('model').value,key:$('token').value,remember:true});
@@ -76,7 +86,7 @@ const status=await call('status');assert(!status.ready,'clean config');
  try{
   call=async action=>{
    if(action!=='analyze')throw Error('unexpected request');
-   calls++;return {holes:4+calls}
+   calls++;return {holes:4+calls,_usedModel:'vendor/drawing:free'}
   };
   const waitReview=async()=>{
    for(let i=0;i<100;i++){
@@ -86,11 +96,14 @@ const status=await call('status');assert(!status.ready,'clean config');
    throw Error('no AI review dialog')
   };
   const run=runBatch([0,1]);await waitReview();
+  assert($('modalContent').textContent.includes('vendor/drawing:free'),'display serving model');
   $('modalActions').querySelector('.primary').click();
   await waitReview();$('modalActions').firstChild.click();await run;
   assert(calls===2&&jobs[0].spec.holes==5&&jobs[1].spec.holes==1,'AI batch apply then skip with mock');
   const stop=runBatch([0,1]);await waitReview();closeDialog();await stop;
   assert(calls===3,'cancel prevents remaining requests');
+  call=async()=>{calls++;throw Error('429')};await runBatch([0,1]);
+  assert(calls===4&&!busy&&$('toast').textContent.includes('429'),'rate limit stops batch without retries');
  }finally{call=nativeCall}
  await importFiles(Array.from({length:21},(_,i)=>file(i%2+1)),true);
  assert(jobs.length===20&&$('modal').open&&totals().total===5409090,'cap batch at 20');

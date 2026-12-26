@@ -67,7 +67,7 @@ import java.util.concurrent.RejectedExecutionException;
 public final class MainActivity extends Activity {
     private static final String PAGE = "file:///android_asset/index.html";
     private static final String KEY_ALIAS = "millnote-openrouter-v1";
-    private static final String DEFAULT_MODEL = "google/gemini-4-neon";
+    private static final String DEFAULT_MODEL = "openrouter/free";
     private static final int PICK = 41, CREATE_DWG = 42;
     private static final int MAX_DOCUMENT_BYTES = 12 * 1024 * 1024;
     private static final int MAX_RENDER_BYTES = 3500000;
@@ -93,7 +93,13 @@ public final class MainActivity extends Activity {
         settings = getSharedPreferences("millnote", MODE_PRIVATE);
         quotes = new File(getFilesDir(),"quotes");
         worker.execute(() -> {
-            model = settings.getString("model", DEFAULT_MODEL);
+            // Migrate the old model independently of the encrypted API key.
+            Object previous = settings.getAll().get("model");
+            if (previous instanceof String && freeModel((String)previous)) {
+                model = (String)previous;
+            } else if (previous != null) {
+                settings.edit().putString("model",DEFAULT_MODEL).apply();
+            }
             try {
                 if (settings.contains("sealed")) {
                     token = decrypt(settings.getString("sealed",""));
@@ -318,6 +324,17 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException e) {reply(id,null,"기기의 인쇄 서비스를 확인하세요.");}
     }
 
+    private static boolean freeModel(String id) {
+        return DEFAULT_MODEL.equals(id) || (id!=null && id.length()<=130 &&
+            id.matches("[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*:free"));
+    }
+
+    private static String requireFreeModel(String id) throws Notice {
+        if (!freeModel(id))
+            throw new Notice("openrouter/free 또는 제공사/모델명:free 형식의 무료 모델만 사용할 수 있습니다.");
+        return id;
+    }
+
     private JSONObject status() throws Exception {
         return new JSONObject().put("model",model).put("ready",!token.isEmpty()).put("remember",remembered);
     }
@@ -334,9 +351,7 @@ public final class MainActivity extends Activity {
                 token=""; remembered=false;
                 return status();
             case "config":
-                String next=args.getString("model").trim();
-                if (next.length()>130 || !next.matches("[a-zA-Z0-9._-]+/[a-zA-Z0-9._:-]+"))
-                    throw new Notice("제공사/모델명 형식으로 입력하세요.");
+                String next=requireFreeModel(args.optString("model").trim());
                 String key=args.optString("key").trim();
                 if (key.isEmpty()) key=token;
                 if (!key.isEmpty() && !key.matches("[A-Za-z0-9_.-]{12,512}"))
@@ -356,7 +371,8 @@ public final class MainActivity extends Activity {
                 if (!"SUS304".equals(answer.optString("material")) ||
                     !dimension(answer,"length",120) || !dimension(answer,"width",12) || !dimension(answer,"height",8))
                     throw new Notice("연결됐지만 재질이나 치수 판독 결과가 다릅니다. 모델을 확인하세요.");
-                return "연결 성공 · 테스트 이미지의 SUS304와 120 × 12 × 8 mm를 확인했습니다.";
+                return "연결 성공 · 테스트 이미지의 SUS304와 120 × 12 × 8 mm를 확인했습니다."
+                    +(answer.has("_usedModel")?" · "+answer.getString("_usedModel"):"");
             case "ocr":
                 String image=args.optString("image");
                 if (image.startsWith("data:image/png;base64,") && image.length()<100000) {
@@ -661,7 +677,10 @@ public final class MainActivity extends Activity {
         JSONArray messages=new JSONArray()
             .put(new JSONObject().put("role","system").put("content",PROMPT))
             .put(new JSONObject().put("role","user").put("content",parts));
-        JSONObject request=new JSONObject().put("model",model).put("messages",messages)
+        // Both the built-in probe and drawing analysis use this single free-only route.
+        JSONObject maxPrice=new JSONObject().put("prompt",0).put("completion",0).put("image",0).put("request",0);
+        JSONObject request=new JSONObject().put("model",requireFreeModel(model)).put("messages",messages)
+            .put("provider",new JSONObject().put("max_price",maxPrice))
             .put("response_format",new JSONObject().put("type","json_object")).put("max_tokens",3500);
         HttpsURLConnection conn=(HttpsURLConnection)
             new URL("https://openrouter.ai/api/v1/chat/completions").openConnection();
@@ -679,9 +698,21 @@ public final class MainActivity extends Activity {
             try (OutputStream out=conn.getOutputStream()) {out.write(body);}
             int code=conn.getResponseCode();
             if (code<200||code>=300) {
-                String detail=code==401||code==403?"키와 모델 접근 권한을 확인하세요.":
-                    code==402?"크레딧을 확인하세요.":code==429?"잠시 후 다시 시도하세요.":
-                    "모델 ID와 이미지·JSON 지원 여부를 확인하세요.";
+                String detail;
+                switch (code) {
+                    case 401: case 403:
+                        detail="API 키와 무료 모델 접근 권한을 확인하세요."; break;
+                    case 402:
+                        detail="계정 잔액과 무료 모델 사용 한도를 확인하세요."; break;
+                    case 400: case 404:
+                        detail="이미지와 JSON을 지원하는 무료 모델을 확인하세요. openrouter/free로 다시 시도할 수 있습니다."; break;
+                    case 429:
+                        detail="무료 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요."; break;
+                    case 502: case 503:
+                        detail="현재 사용 가능한 무료 모델이 없습니다. 잠시 후 다시 시도하세요."; break;
+                    default:
+                        detail="무료 모델 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.";
+                }
                 throw new Notice("OpenRouter 오류 "+code+" · "+detail);
             }
             ByteArrayOutputStream reply=new ByteArrayOutputStream();
@@ -694,11 +725,17 @@ public final class MainActivity extends Activity {
                 }
             }
             try {
-                JSONObject first=new JSONObject(reply.toString("UTF-8")).getJSONArray("choices").getJSONObject(0);
+                JSONObject response=new JSONObject(reply.toString("UTF-8"));
+                JSONObject first=response.getJSONArray("choices").getJSONObject(0);
                 if (!"stop".equals(first.optString("finish_reason"))) throw new IOException();
                 String content=first.getJSONObject("message").getString("content");
                 JSONObject spec=new JSONObject(content.substring(content.indexOf('{'),content.lastIndexOf('}')+1));
+                // Only the API envelope identifies the model. Never trust generated metadata.
+                spec.remove("_usedModel");
                 if (spec.length()==0) throw new IOException();
+                Object used=response.opt("model");
+                if (used instanceof String && ((String)used).matches("[A-Za-z0-9][A-Za-z0-9._:/-]{0,129}"))
+                    spec.put("_usedModel",used);
                 return spec;
             } catch (Exception e) {throw new Notice("AI 응답에서 도면 사양을 확인할 수 없습니다.");}
         } finally {conn.disconnect();}
