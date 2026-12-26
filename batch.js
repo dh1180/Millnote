@@ -136,7 +136,7 @@ document.addEventListener('drop',e=>{e.preventDefault();$('drag').hidden=true;if
 async function batchVision(){
  if(busy)return;
  const choices=jobs.map((j,i)=>j.image?`<label class="check"><input type="checkbox" data-vision="${i}" checked>${i+1}. ${esc(j.filename||j.name)}</label>`:'').join('');
- dialog('도면 일괄 분석',`<p><b>Gemini Helium · 추론 높음</b><br>${modelNotice} 선택한 도면마다 관리자 크레딧으로 유료 분석을 1회씩 요청합니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
+ dialog('도면 일괄 분석',`<p><b>Gemini Helium · 추론 중간</b><br>${modelNotice} 선택한 도면마다 관리자 크레딧으로 유료 분석을 1회씩 요청합니다.</p>${choices}<p>각 결과를 검토하고 적용하세요. 닫기나 취소를 누르면 남은 요청을 중단합니다.</p>`,
  [cancel,['선택 도면 전송',async()=>{
   const indices=Array.from(document.querySelectorAll('[data-vision]:checked'),el=>+el.dataset.vision);
   if(!indices.length)throw Error('분석할 도면을 선택하세요.');

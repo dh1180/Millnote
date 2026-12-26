@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.8.0.0")]
+[assembly: AssemblyVersion("1.9.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();

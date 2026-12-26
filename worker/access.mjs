@@ -6,7 +6,7 @@ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Re
 const json=(data,status=200)=>Response.json(data,{status,headers});
 const fail=status=>json({error:'access_denied'},status);
 const positive=n=>Number.isSafeInteger(n)&&n>0;
-const drawingRoutes=new Set(['/v1/drawing','/v2/drawing']);
+const drawingRoutes=new Set(['/v1/drawing','/v2/drawing','/v3/drawing']);
 const routes=new Set(['/v1/admin/list','/v1/admin/decide','/v1/access/status','/v1/access/request',...drawingRoutes]);
 
 async function digest(domain,token){

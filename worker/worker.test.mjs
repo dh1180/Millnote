@@ -7,7 +7,7 @@ const env={HELIUM_ENABLED:'true',ADMIN_HASH:'1'.repeat(64),DB:{prepare:()=>({bin
 const answer=(content='{"material":"SUS304","length":120}',model=MODEL,finish_reason='stop')=>({
  model,choices:[{finish_reason,message:{content}}]
 });
-const req=(data={image},overrides={},route='/v2/drawing')=>{
+const req=(data={image},overrides={},route='/v3/drawing')=>{
  const body=JSON.stringify(data);
  return new Request('https://example.invalid'+route,{method:'POST',body,
   headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(body.length),Authorization:'Bearer '+'2'.repeat(64),...overrides}});
@@ -114,11 +114,11 @@ test('no retry for daily, per-minute, unknown and embedded 429 limits',async t=>
  assert.equal(count,4);
 });
 
-test('1.8 pins Gemini Helium High, a bounded budget and strict provider routing',()=>{
+test('1.9 pins Gemini Helium Medium, a bounded budget and strict provider routing',()=>{
  const b=requestBody(image);
  assert.equal(b.model,'google/gemini-helium');
- assert.deepEqual(b.reasoning,{effort:'high',exclude:true});
- assert.equal(b.max_tokens,16384);
+ assert.deepEqual(b.reasoning,{effort:'medium',exclude:true});
+ assert.equal(b.max_tokens,8192);
  assert.deepEqual(b.provider,{allow_fallbacks:false,require_parameters:true,
    max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}});
  assert.equal(b.models,undefined);
@@ -126,7 +126,7 @@ test('1.8 pins Gemini Helium High, a bounded budget and strict provider routing'
  assert.equal(b.messages[1].content[0].image_url.url,image);
  assert.throws(()=>sanitize(answer(undefined,legacy.model)),/unexpected model/);
  assert.throws(()=>sanitize(answer(undefined,MODEL),legacy),/unexpected model/);
- assert.throws(()=>sanitize({...answer(),reasoning_effort:'medium'}),/unexpected effort/);
+ assert.throws(()=>sanitize({...answer(),reasoning_effort:'high'}),/unexpected effort/);
 });
 
 test('send only public usage counters, normalized model and the requested effort',()=>{
@@ -134,7 +134,7 @@ test('send only public usage counters, normalized model and the requested effort
  data.choices[0].message.reasoning='private';
  data.usage={cost:0.012,prompt_tokens:75,completion_tokens:88,completion_tokens_details:{reasoning_tokens:56},private:'secret'};
  const r=sanitize(data);
- assert.equal(r.reasoning_effort,'high');
+ assert.equal(r.reasoning_effort,'medium');
  assert.deepEqual(r.usage,{cost:0.012,prompt_tokens:75,completion_tokens:88,reasoning_tokens:56});
  assert.doesNotMatch(JSON.stringify(r),/private|secret/);
 });
@@ -158,10 +158,10 @@ test('paid calls require explicit server enablement and never leak to legacy req
  assert.equal(upstream.mock.callCount(),2);
 });
 
-test('no replays or alternate models on credit, provider or timeout errors for 1.8',async t=>{
+test('no replays or alternate models on credit, provider or timeout errors for 1.9',async t=>{
  for(const [status,code] of [[402,402],[200,402],[429,429],[504,504]]){
   const f=t.mock.method(globalThis,'fetch',async(url,opts)=>{
-   assert.equal(JSON.parse(opts.body).reasoning.effort,'high');
+   assert.equal(JSON.parse(opts.body).reasoning.effort,'medium');
    return Response.json({error:{code,metadata:{provider_name:'private'}}},{status,headers:{'Retry-After':'1'}});
   });
   const r=await worker.fetch(req(),env);

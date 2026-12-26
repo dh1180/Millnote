@@ -14,8 +14,8 @@ import javax.net.ssl.HttpsURLConnection;
 /** A drawing-only relay. The bridge cannot choose an endpoint, prompt, model or price. */
 final class Vision {
     static final String MODEL = "google/gemini-helium";
-    static final String REASONING_EFFORT = "high";
-    private static final String ENDPOINT = Approval.ORIGIN + "/v2/drawing";
+    static final String REASONING_EFFORT = "medium";
+    private static final String ENDPOINT = Approval.ORIGIN + "/v3/drawing";
     private static final String PNG = "data:image/png;base64,";
     private static final String JPEG = "data:image/jpeg;base64,";
     private static final int MAX_IMAGE = 18_000_000;
