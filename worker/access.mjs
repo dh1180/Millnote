@@ -1,5 +1,4 @@
 import adminPage from './admin.mjs';
-import {notifyNewDevice} from './mail.mjs';
 
 const hex64=/^[0-9a-f]{64}$/;
 const utf8=new TextEncoder();
@@ -63,7 +62,7 @@ export async function approved(db,hash){
 
 // All endpoints return a Response, except an authorized drawing which continues
 // with the hashed credential for revalidation. Do not consume the image here.
-export async function access(request,url,env,ctx){
+export async function access(request,url,env){
   const path=url.pathname;
   if(request.method==='GET'&&path==='/admin')return page();
   if(request.method!=='POST'||!routes.has(path))return fail(404);
@@ -95,17 +94,9 @@ export async function access(request,url,env,ctx){
         /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name)||
         !name.trim()||name.trim().length>32||!/^(?:[^\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF])+$/.test(name))return fail(400);
     if(!await limit('submit:'+ip))return fail(429);
-    const inserted=await env.DB.prepare(
+    await env.DB.prepare(
       'INSERT INTO devices(device_hash,code,name,platform) VALUES (?,?,?,?) ON CONFLICT(device_hash) DO NOTHING'
     ).bind(hash,code,name.trim(),platform).run();
-    if(inserted.meta.changes>0){
-      const delivery=notifyNewDevice(env,inserted.meta.last_row_id).catch(()=>{
-        // Cron can recover a queued notification if the first D1 read failed.
-        console.warn('approval_mail_deferred');
-      });
-      if(ctx?.waitUntil)ctx.waitUntil(delivery);
-      else await delivery;
-    }
   }else{
     if(Object.keys(body).length)return fail(400);
     if(!await limit('status:'+hash))return fail(429);
