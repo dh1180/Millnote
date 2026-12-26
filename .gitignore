@@ -21,3 +21,11 @@
 **/customer/
 .vs/
 .vscode/
+
+/android/out/
+*.jks
+*.p12
+*.keystore
+*.apk
+*.idsig
+**/model-choice.txt
