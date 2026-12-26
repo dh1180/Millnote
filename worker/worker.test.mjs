@@ -10,7 +10,7 @@ const answer=(content='{"material":"SUS304","length":120}',model=MODEL,finish_re
 const req=(data={image},overrides={},route='/v3/drawing')=>{
  const body=JSON.stringify(data);
  return new Request('https://example.invalid'+route,{method:'POST',body,
-  headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(body.length),Authorization:'Bearer '+'2'.repeat(64),...overrides}});
+  headers:{'Content-Type':'application/json; charset=UTF-8','Content-Length':String(Buffer.byteLength(body)),Authorization:'Bearer '+'2'.repeat(64),...overrides}});
 };
 const oldRequest=()=>req({image},{},'/v1/drawing');
 test('legacy requests are pinned to free Gemma',()=>{
@@ -224,4 +224,101 @@ test('reject invalid field types, grades and unrelated keys even if schema enfor
    taps:0,faces:0,note:false,constructor:'x',hourly:1,qty:100,price:1};
  const r=sanitize(answer(JSON.stringify(raw)));
  assert.deepEqual(JSON.parse(r.choices[0].message.content),{taps:0});
+});
+
+const chat=(message,headers)=>req({message},headers,'/v3/process');
+const proposal={action:'add',name:'열처리',price:3000,basis:'unit',reply:'단가를 확인하세요.'};
+test('chat sends only text and fixed provider parameters, returns a plain proposal',async t=>{
+ const text='열처리 개당 3천 원 추가해줘';
+ const f=t.mock.method(globalThis,'fetch',async()=>{
+  const response=answer(JSON.stringify(proposal));
+  response.usage={cost:1};
+  response.choices[0].message.reasoning='private';
+  return Response.json(response);
+ });
+ const r=await worker.fetch(chat(' '+text+' '),env);
+ assert.equal(r.status,200);
+ assert.equal(r.headers.get('Cache-Control'),'no-store');
+ const output=await r.json();
+ assert.deepEqual(output,{...proposal,reply:'추가할 공정과 비용을 확인하세요.'});
+ assert.equal(f.mock.callCount(),1);
+ const [url,options]=f.mock.calls[0].arguments;
+ assert.equal(url,'https://openrouter.ai/api/v1/chat/completions');
+ assert.equal(options.redirect,'manual');
+ assert.equal(options.headers.get('Authorization'),'Bearer '+env.OPENROUTER_API_KEY);
+ const b=JSON.parse(options.body);
+ assert.equal(b.model,MODEL);
+ assert.deepEqual(b.reasoning,{effort:'medium',exclude:true});
+ assert.deepEqual(b.provider,requestBody(image).provider);
+ assert.equal(b.max_tokens,1024);
+ assert.equal(b.messages.length,2);
+ assert.deepEqual(b.messages[1],{role:'user',content:text});
+ assert.equal(b.response_format.type,'json_schema');
+ const {strict,schema}=b.response_format.json_schema;
+ assert.ok(strict);
+ assert.equal(schema.additionalProperties,false);
+ assert.deepEqual(schema.required,Object.keys(proposal));
+ assert.doesNotMatch(options.body,/image_url|Bearer|private/);
+});
+test('chat rejects invalid messages, configuration overrides and extra fields before payment',async t=>{
+ const f=t.mock.method(globalThis,'fetch',async()=>Response.json(answer(JSON.stringify(proposal))));
+ for(const message of ['',null,{},true,0,' \n ','가'.repeat(401),'A\u0000b','\ud800','test\u202eb',image,'sk-or-example']){
+  assert.equal((await worker.fetch(chat(message),env)).status,400);
+ }
+ for(const data of [null,{},[],{image},{message:'test',image},{message:'test',model:MODEL},{message:'test',messages:[]},{message:'test',max_tokens:1}]){
+  assert.equal((await worker.fetch(req(data,{},'/v3/process'),env)).status,400);
+ }
+ assert.equal((await worker.fetch(chat('test',{'Content-Length':'4097'}),env)).status,413);
+ assert.equal((await worker.fetch(chat('test',{'Content-Type':'text/plain'}),env)).status,415);
+ assert.equal(f.mock.callCount(),0);
+ assert.equal((await worker.fetch(chat('가'.repeat(400)),env)).status,200);
+ assert.equal(f.mock.callCount(),1);
+});
+test('chat never trusts invented or ambiguous prices and charge units',async t=>{
+ let price,basis;
+ t.mock.method(globalThis,'fetch',async()=>Response.json(answer(JSON.stringify({...proposal,price,basis}))));
+ for(const [message,p,b,wantPrice,wantBasis] of [
+  ['열처리 공정 추가',3000,'unit',null,null],
+  ['열처리 전체 1.5만원 추가',15000,'order',15000,'order'],
+  ['열처리 건당 30,000원 추가',30000,'order',30000,'order'],
+  ['열처리 개당 3000 추가',3000,'unit',3000,'unit'],
+  ['열처리 개당 0원 추가',0,'unit',0,'unit'],
+  ['열처리 3000원 추가',3000,'unit',3000,null],
+  ['열처리 개당 30분 추가',30,'unit',null,'unit'],
+  ['열처리 전체 10개 추가',10,'order',null,'order'],
+  ['열처리 개당 10,000원 추가',3000,'order',null,null],
+  ['열처리 1000원 또는 2000원',1000,null,null,null],
+  ['열처리 개당 -500원',500,null,null,null],
+  ['열처리 1,2원',12,null,null,null],
+  ['열처리 3만원',null,null,null,null]
+ ]){
+  price=p;basis=b;
+  const r=await worker.fetch(chat(message),env);
+  assert.equal(r.status,200,message);
+  const output=await r.json();
+  assert.equal(output.price,wantPrice,message);
+  assert.equal(output.basis,wantBasis,message);
+ }
+});
+test('chat allows Korean clarifications but blocks unknown commands and malformed outputs',async t=>{
+ let response;
+ t.mock.method(globalThis,'fetch',async()=>Response.json(response));
+ const run=async obj=>{
+  response=answer(JSON.stringify(obj));
+  return worker.fetch(chat('열처리 추가'),env);
+ };
+ const clarify={...proposal,action:'clarify',reply:'한 번에 한 공정씩 입력해 주세요.'};
+ assert.deepEqual(await (await run(clarify)).json(),{...clarify,name:'',price:null,basis:null});
+ for(const change of [{action:'delete'},{name:''},{name:'가'.repeat(33)},{name:'<script>'},{name:'열처리 100원'},
+     {price:-1},{price:1000000001},{price:'3000'},{price:3.1},{basis:'hour'},{basis:undefined},{extra:'private'},
+     {...clarify,reply:'<script>스크립트</script>'},{...clarify,reply:'가'.repeat(301)},{...clarify,reply:'열처리 50만원'}]){
+  assert.equal((await run({...proposal,...change})).status,502,JSON.stringify(change));
+ }
+ for(const bad of [answer('private'),answer(JSON.stringify(proposal),legacy.model),
+     answer(JSON.stringify(proposal),MODEL,'length'),{...answer(JSON.stringify(proposal)),reasoning_effort:'high'}]){
+  response=bad;
+  const r=await worker.fetch(chat('열처리 추가'),env);
+  assert.equal(r.status,502);
+  assert.doesNotMatch(await r.text(),/private|열처리/);
+ }
 });

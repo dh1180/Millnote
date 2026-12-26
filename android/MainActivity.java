@@ -286,7 +286,7 @@ public final class MainActivity extends Activity {
             } catch (Notice | Vision.Failure | Approval.Failure e) {
                 reply(number,null,e.getMessage());
             } catch (Exception e) {
-                reply(number,null,"analyze".equals(action)||"probe".equals(action)
+                reply(number,null,"analyze".equals(action)||"probe".equals(action)||"processChat".equals(action)
                     ?"분석 서버 연결이 끊겼습니다. 인터넷 연결을 확인하세요. 다시 요청하면 별도 비용이 발생할 수 있습니다."
                     :"작업을 완료할 수 없습니다. 입력값과 기기의 저장 공간을 확인하세요.");
             }
@@ -358,6 +358,9 @@ public final class MainActivity extends Activity {
             case "pdfImportClose": closePdfImport(); return true;
             case "cadAttach": return attachCad(args);
             case "analyze": return access.analyze(args.getString("image"));
+            case "processChat":
+                Object message = args.opt("message");
+                return access.processChat(message instanceof String ? (String)message : null);
             case "probe":
                 JSONObject answer=access.analyze(testImage());
                 if (!"SUS304".equals(answer.optString("material")) ||

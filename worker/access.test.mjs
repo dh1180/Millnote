@@ -375,3 +375,51 @@ test('1.8 rejects medium, so retired route never spends credits',async t=>{
   assert.deepEqual(await check(426,'/v2/drawing',device,drawing),{error:'upgrade_required'});
   assert.equal(provider.mock.callCount(),0);
 });
+
+const chat='/v3/process',chatBody={message:'열처리 추가해줘'};
+const chatResult=()=>Response.json({model:MODEL,choices:[{finish_reason:'stop',message:{
+  content:JSON.stringify({action:'add',name:'열처리',price:null,basis:null,reply:'공정 확인'})
+}}]});
+test('process chat shares approval, paid enablement and limits with drawing analysis',async t=>{
+ const {approve,device,owner,provider,check,change,env}=fixture(t);
+ await check(401,chat,null,chatBody);
+ await check(403,chat,owner,chatBody);
+ await check(403,chat,device,chatBody);
+ await check(200,request,device,registration);
+ await check(403,chat,device,chatBody);
+ const row=await approve();
+ env.HELIUM_ENABLED='false';
+ await check(503,chat,device,chatBody);
+ env.HELIUM_ENABLED='true';
+ env.GATE.denied.add('drawing:'+digest('device',device));
+ await check(429,chat,device,chatBody);
+ env.GATE.denied.clear();
+ env.LIMIT.denied.add('millnote-v1');
+ await check(429,chat,device,chatBody);
+ env.LIMIT.denied.clear();
+ assert.equal(provider.mock.callCount(),0);
+ provider.mock.mockImplementation(async()=>{await change(row,'revoked');return chatResult()});
+ assert.deepEqual(await check(403,chat,device,chatBody),{error:'access_denied'});
+ await check(403,chat,device,chatBody);
+ assert.equal(provider.mock.callCount(),1);
+});
+test('revocation while reading a chat message prevents any upstream charge',async t=>{
+ const {approve,change,device,env,provider}=fixture(t);
+ const row=await approve(),request=post(chat,device,chatBody),read=request.json.bind(request);
+ request.json=async()=>{await change(row,'revoked');return read()};
+ assert.equal((await worker.fetch(request,env)).status,403);
+ assert.equal(provider.mock.callCount(),0);
+});
+test('chat failures are never stored in D1 or retried and do not expose provider messages',async t=>{
+ const {approve,device,db,provider,check}=fixture(t);
+ await approve();
+ let attempts=0;
+ for(const [status,code] of [[429,429],[402,402],[504,504],[502,503],[200,502]]){
+  provider.mock.mockImplementation(async()=>Response.json({error:{message:'private',metadata:{provider_name:'example'}}},
+      {status,headers:{'Retry-After':'1'}}));
+  const result=await check(code,chat,device,chatBody);
+  assert.doesNotMatch(JSON.stringify(result),/private|example|열처리/);
+  assert.equal(provider.mock.callCount(),++attempts);
+ }
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM drawing_failures').get().n,0);
+});

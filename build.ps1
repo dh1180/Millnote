@@ -6,7 +6,7 @@ $html=Read-Source "index.html"
 foreach($n in "drawing.png","block.png"){
     $html=$html.Replace("@@$n@@",[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $n))))
 }
-foreach($src in 'access.js','access.css','process.js','process.css','shaft.svg','styles.css','batch.css','mobile.css','batch.js','import.js','dwg.js','import.css','pricing.js','extract.js','zoom.js','app.js','diagram.svg'){
+foreach($src in 'chat-commands.js','chat.js','chat.css','access.js','access.css','process.js','process.css','shaft.svg','styles.css','batch.css','mobile.css','batch.js','import.js','dwg.js','import.css','pricing.js','extract.js','zoom.js','app.js','diagram.svg'){
     $html=$html.Replace("@@$src@@",(Read-Source $src))
 }
 if($html -match '@@[a-zA-Z0-9_.-]+@@'){throw 'Unresolved bundle placeholder'}

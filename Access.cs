@@ -98,6 +98,11 @@ sealed class DeviceAccess {
         return Router.Request(image,token);
     }
 
+    public HttpRequestMessage ProcessRequest(string message) {
+        RequireApproval();
+        return Router.Request(message,token,true);
+    }
+
     const string Forbidden=@"[\x00-\x1f\x7f\u202A-\u202E\u2066-\u2069]";
     static string TrimName(string name) {
         return Regex.Replace(name,@"\A[\p{Z}\uFEFF]+|[\p{Z}\uFEFF]+\z","");

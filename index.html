@@ -4,6 +4,7 @@
 @@batch.css@@
 @@import.css@@
 @@process.css@@
+@@chat.css@@
 @@access.css@@</style></head><body class="locked">
 <div id="accessGate" aria-labelledby="gateTitle" role="main">
  <section class="accessPanel">
@@ -22,7 +23,7 @@
   </form>
   <p id="gateError" role="alert" hidden></p>
   <button id="gateRefresh" type="button" class="primary" hidden>승인 상태 확인</button>
-  <div class="gateFoot"><span>사용하려면 인터넷 연결이 필요합니다.</span><span>v1.10</span></div>
+  <div class="gateFoot"><span>사용하려면 인터넷 연결이 필요합니다.</span><span>v1.11</span></div>
  </section>
 </div>
 <header><nav class="wrap"><div class="brand"><svg viewBox="0 0 36 36" width="34" height="34"><path fill="#235be5" d="M2 11 18 2l16 9-16 9zM2 16l16 9 16-9v6l-16 9-16-9z"/><path fill="#78b6ff" d="M18 25v6l16-9v-6z"/></svg>Millnote</div>
@@ -63,7 +64,9 @@
 <section class="summary"><div class="amount"><div class="line"><h2 id="sumLabel">예상 견적 금액</h2><button id="jumpProcess" data-ic="down">공정별 금액</button><label class="vat"><input type="checkbox" id="vat"> VAT 포함</label></div>
 <div class="figure" id="figure"><strong id="total"></strong><span>원</span></div>
 <div id="quotePreview" hidden></div><p id="unit" role="status"></p><button id="completeSpec" hidden>사양 확인</button></div>
-<div class="quantity line"><strong>발주 수량</strong><div class="counter"><button id="less" data-ic="minus" title="수량 줄이기"></button><input type="number" id="qty" min="1" max="999999" aria-label="수량"><span>개</span><button id="more" data-ic="plus" title="수량 늘리기"></button></div></div></section>
+<div class="quantity line"><strong>발주 수량</strong><div class="counter"><button id="less" data-ic="minus" title="수량 줄이기"></button><input type="number" id="qty" min="1" max="999999" aria-label="수량"><span>개</span><button id="more" data-ic="plus" title="수량 늘리기"></button></div></div>
+<button id="chatOpen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-9l-5 4z M7 9h10 M7 13h6"/></svg>공정 AI 채팅<span id="chatSummary"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+</section>
 <section class="details"><div class="line"><h2>공정별 예상 견적</h2><label class="check"><input type="checkbox" id="processRange">±20% 가정</label></div>
 <div class="routeLine">
  <select aria-label="가공 방식" id="route"><option value="auto">자동 구분</option><option value="mill">밀링 / MCT</option><option value="turn">선반</option><option value="mixed">선반 + 밀링</option></select>
@@ -79,11 +82,21 @@
 <div id="stripe"></div><div id="breakdown"></div></section>
 <section class="tiers"><div class="line"><h2>수량별 단가 비교</h2><label class="check" title="시장 가격 범위가 아닌 계산 단가의 단순 변동 가정입니다."><input type="checkbox" id="range">±20% 가정</label></div><table><thead><tr><th>수량</th><th id="unitHead">단가 (VAT 별도)</th><th>공급가액</th></tr></thead><tbody id="tierRows"></tbody></table></section>
 </div></div>
-<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.10</span></footer></main>
+<footer><span>가공 시간과 공정 구분은 추정값입니다. 발주 전 도면과 실제 가공 조건을 확인하세요.</span><span>Millnote 1.11</span></footer></main>
 <div id="drag" hidden>도면을 놓아 추가하세요</div><div id="toast" role="status" hidden></div>
 <dialog id="modal"><div class="line"><h2 id="modalTitle"></h2><button id="close" data-ic="x" title="닫기"></button></div><div id="modalContent"></div><div id="modalActions" class="actions"></div></dialog>
+<template id="chatTemplate">
+ <div class="chatContext"><span id="chatPart"></span><b id="chatTotal"></b></div>
+ <div id="chatScroll"><div id="chatLog" role="log" aria-label="공정 대화"></div><div id="chatChoices"></div></div>
+ <div id="chatTools"><button id="chatList">추가 내역</button><button id="chatNew">직접 입력</button><button id="chatUndo">되돌리기</button></div>
+ <form id="chatForm">
+  <textarea id="chatInput" aria-label="공정 요청" placeholder="예) 열처리 개당 3천 원 추가해 줘" maxlength="400" rows="2"></textarea>
+  <div class="chatSend"><button id="chatSend" class="primary" type="submit">보내기 · 무료</button><button id="chatAI" type="button">AI로 보내기</button></div>
+  <small>무료 명령은 기기에서 처리해요. AI는 입력한 문장만 OpenRouter와 Google에 전송하고 관리자 크레딧을 사용해요.</small>
+ </form>
+</template>
 <div id="print"></div>
 <script type="text/plain" id="shaftArt">@@shaft.svg@@</script>
 <script>const examples=['','data:image/png;base64,@@drawing.png@@','data:image/png;base64,@@block.png@@'];</script>
-<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@process.js@@</script><script>@@batch.js@@</script><script>@@access.js@@</script></body></html>
+<script>@@pricing.js@@</script><script>@@extract.js@@</script><script>@@zoom.js@@</script><script>@@app.js@@</script><script>@@dwg.js@@</script><script>@@import.js@@</script><script>@@process.js@@</script><script>@@batch.js@@</script><script>@@chat-commands.js@@</script><script>@@chat.js@@</script><script>@@access.js@@</script></body></html>
 

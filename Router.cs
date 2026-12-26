@@ -13,20 +13,21 @@ static class Router {
     // pricing settings belong to the relay, never to the drawing payload.
     internal const int TimeoutSeconds=135;
     const string Endpoint = DeviceAccess.Origin+"/v3/drawing";
+    const string ProcessEndpoint = DeviceAccess.Origin+"/v3/process";
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect=false, UseCookies=false
     }) { Timeout=TimeSpan.FromSeconds(TimeoutSeconds), MaxResponseContentBufferSize=1024*1024 };
 
-    public static string ErrorMessage(int code) {
+    public static string ErrorMessage(int code,bool chat=false) {
         string why=code==401||code==403?"앱의 분석 권한을 확인할 수 없습니다. 최신 배포본을 사용하세요.":
             code==402?"OpenRouter 잔액이 부족하거나 결제 한도에 도달했습니다. 관리자에게 문의하세요.":
             code==429?"분석 요청 한도에 도달했거나 모델이 혼잡합니다. 잠시 후 다시 시도하세요.":
             code==404||code==503?"지금 Gemini Helium을 사용할 수 없습니다. 관리자에게 문의하세요.":
             code==502?"Gemini Helium의 분석 결과를 확인할 수 없습니다. 관리자에게 문의하세요.":
             code==504?"Gemini Helium 응답 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.":
-            code==400||code==413||code==415?"도면 형식과 이미지 크기를 확인하세요.":
-            code==422?"도면 사양을 읽지 못했습니다. 더 선명한 도면을 사용하세요.":"잠시 후 다시 시도하세요.";
-        return "AI 분석 오류 "+code+" · "+why;
+            code==400||code==413||code==415?(chat?"공정 요청을 1~400자로 입력하세요.":"도면 형식과 이미지 크기를 확인하세요."):
+            code==422?(chat?"공정 이름과 금액 기준을 확인하세요.":"도면 사양을 읽지 못했습니다. 더 선명한 도면을 사용하세요."):"잠시 후 다시 시도하세요.";
+        return (chat?"공정 채팅 오류 ":"AI 분석 오류 ")+code+" · "+why;
     }
 
     public static string Build(string image) {
@@ -48,13 +49,22 @@ static class Router {
 
     }
 
-    internal static HttpRequestMessage Request(string image, string access) {
+    static string ProcessBody(string message) {
+        const string invalid="공정 요청을 1~400자로 입력하세요.";
+        if(message==null || message.Length>400 || string.IsNullOrWhiteSpace(message.Trim('\uFEFF')))
+            throw new ApplicationException(invalid);
+        try { new UTF8Encoding(false,true).GetByteCount(message); }
+        catch(EncoderFallbackException) { throw new ApplicationException(invalid); }
+        return new JavaScriptSerializer().Serialize(new {message=message});
+    }
+
+    internal static HttpRequestMessage Request(string input, string access, bool chat=false) {
         if(!DeviceAccess.ValidToken(access))
             throw new ApplicationException(DeviceAccess.Required);
         // ByteArrayContent provides an exact length without chunked encoding.
-        var content=new ByteArrayContent(Encoding.UTF8.GetBytes(Build(image)));
+        var content=new ByteArrayContent(Encoding.UTF8.GetBytes(chat?ProcessBody(input):Build(input)));
         content.Headers.ContentType=new MediaTypeHeaderValue("application/json");
-        var message=new HttpRequestMessage(HttpMethod.Post,Endpoint);
+        var message=new HttpRequestMessage(HttpMethod.Post,chat?ProcessEndpoint:Endpoint);
         message.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
         message.Content=content;
         return message;
@@ -90,10 +100,32 @@ static class Router {
         return Send(Client,access,image);
     }
 
-    internal static async Task<Dict> Send(HttpClient client,DeviceAccess access,string image) {
+    public static Task<Dict> ProcessChat(DeviceAccess access,string message) {
+        return Send(Client,access,message,true);
+    }
+
+    static Dict ParseProcess(string text) {
+        try {
+            var raw=new JavaScriptSerializer { RecursionLimit=4, MaxJsonLength=8192 }.Deserialize<Dict>(text);
+            string action=(string)raw["action"], name=(string)raw["name"], reply=(string)raw["reply"];
+            string basis=(string)raw["basis"];
+            object price=raw["price"];
+            if(raw.ContainsKey("error") || (action!="add" && action!="clarify")
+                || name==null || name.Length>32 || (action=="add" && string.IsNullOrWhiteSpace(name.Trim('\uFEFF')))
+                || reply==null || reply.Length>300
+                || (basis!=null && basis!="unit" && basis!="order")
+                || (price!=null && (!(price is int) || (int)price<0 || (int)price>1000000000)))
+                throw new FormatException();
+            return new Dict { {"action",action},{"name",name},{"price",price},{"basis",basis},{"reply",reply} };
+        } catch(Exception) {
+            throw new ApplicationException("공정 채팅 응답을 확인할 수 없어 견적을 변경하지 않았습니다.");
+        }
+    }
+
+    internal static async Task<Dict> Send(HttpClient client,DeviceAccess access,string input,bool chat=false) {
         // Never replay a paid request after a timeout or transport failure.
         try {
-            using(var msg=access.DrawingRequest(image))
+            using(var msg=chat?access.ProcessRequest(input):access.DrawingRequest(input))
             using(var resp=await client.SendAsync(msg).ConfigureAwait(false)) {
                 int code=(int)resp.StatusCode;
                 if(code==401 || code==403) {
@@ -101,11 +133,12 @@ static class Router {
                     throw new ApplicationException(DeviceAccess.Required);
                 }
                 access.RequireApproval();
-                if(code!=200) throw new ApplicationException(ErrorMessage(code));
-                return Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
+                if(code!=200) throw new ApplicationException(ErrorMessage(code,chat));
+                string text=await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                return chat?ParseProcess(text):Parse(text);
             }
         } catch(OperationCanceledException) {
-            throw new ApplicationException("분석 응답 대기 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
+            throw new ApplicationException((chat?"공정 채팅":"분석")+" 응답 대기 시간이 초과됐습니다. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
         } catch(HttpRequestException) {
             throw new ApplicationException("분석 서버 연결이 끊겼습니다. 인터넷 연결을 확인하세요. 다시 요청하면 별도 비용이 발생할 수 있습니다.");
         }

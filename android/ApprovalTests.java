@@ -116,6 +116,73 @@ public final class ApprovalTests {
         } catch (Approval.Failure error) {
             require(Approval.REQUIRED.equals(error.getMessage()) && before == calls, "denied locally");
         }
+        try {
+            approval.processChat("도금 추가");
+            throw new AssertionError("chat reached server without access");
+        } catch (Approval.Failure error) {
+            require(Approval.REQUIRED.equals(error.getMessage()) && before == calls, "chat denied locally");
+        }
+    }
+
+    private static void chat(Approval approval) throws Exception {
+        reply = response("approved");
+        approval.check(false, null);
+        String message = "열처리 \"개당\" 3천 원 추가해줘";
+        String valid = new JSONObject().put("action","add").put("name","열처리").put("price",3000)
+            .put("basis","unit").put("reply","확인").put("metadata",token).toString();
+        reply = valid;
+        JSONObject item = approval.processChat(message);
+        checkRequest(last,"/v3/process");
+        JSONObject body = new JSONObject(last.sent.toString("UTF-8"));
+        require(body.length()==1 && message.equals(body.get("message")), "only the chat message leaves the device");
+        require(item.length()==5 && item.getInt("price")==3000 && !item.has("metadata"), "only allowed fields returned");
+        reply = new JSONObject(valid).put("action","clarify").put("name","").put("price",JSONObject.NULL)
+            .put("basis",JSONObject.NULL).toString();
+        JSONObject clarification = approval.processChat("추가");
+        require(clarification.get("price")==JSONObject.NULL && clarification.get("basis")==JSONObject.NULL,
+            "unknown price and basis preserved");
+        reply = new JSONObject(valid).put("price",0).put("basis","order").toString();
+        require(approval.processChat(new String(new char[400]).replace('\0','가')).getInt("price")==0,
+            "accept exact zero and boundary length");
+        for (String input : new String[]{null, "", "　 ", "\ud800",new String(new char[401]).replace('\0','가')}) {
+            int before = calls;
+            try { approval.processChat(input); throw new AssertionError("bad chat input accepted"); }
+            catch (Vision.Failure denied) { require(before == calls, "invalid chat blocked on device"); }
+        }
+        for (Object[] bad : new Object[][]{{"action","erase"},{"name","  "},{"name",new String(new char[33])},
+                {"price","3000"},{"price",1.5},{"price",1000000001},{"price",-1},{"basis","bundle"},
+                {"reply",true},{"reply",new String(new char[301])},{"error",token}}) {
+            reply = new JSONObject(valid).put((String)bad[0],bad[1]).toString();
+            int before = calls;
+            try { approval.processChat(message); throw new AssertionError("bad chat reply accepted"); }
+            catch (Vision.Failure denied) {
+                require(!denied.getMessage().contains(token) && calls==before+1, "bad response rejected without replay");
+            }
+        }
+        for (int code : new int[]{-1,302,400,402,413,415,422,429,502,503,504,403}) {
+            int before = calls;
+            status = code;
+            try { approval.processChat(message); throw new AssertionError("HTTP chat error accepted"); }
+            catch (Vision.Failure denied) {
+                String error = denied.getMessage();
+                require(calls==before+1 && !error.contains(token) && !error.contains("도면")
+                    && (code==403?Approval.REQUIRED.equals(error):error.contains("공정")), "no retry or leak on chat error");
+            } finally { status = 200; }
+        }
+        blocked(approval);
+        reply = response("approved");
+        approval.check(false,null);
+        reply = valid;
+        delay("/v3/process");
+        FutureTask<Boolean> waiting = new FutureTask<>(() -> {
+            try { approval.processChat(message); return true; }
+            catch (Approval.Failure denied) { return false; }
+        });
+        new Thread(waiting).start();
+        require(entered.await(2,TimeUnit.SECONDS), "chat started");
+        approval.invalidate();
+        resume.countDown();
+        require(!waiting.get(2,TimeUnit.SECONDS), "discard chat reply after revocation");
     }
     private static void delay(String path) {
         slow = path;
@@ -230,6 +297,7 @@ public final class ApprovalTests {
             refused(approval, false, null, 1);
         }
         race(approval);
+        chat(approval);
         System.out.println("PASS " + checks + " Android approval checks");
     }
 }

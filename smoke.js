@@ -5,6 +5,33 @@
  try{
  await call('capture',{name:'main'});
  assert(current.r.total===405750 && current.r.unit===40575,'1st example');
+ const savedBridge=call;
+ try{
+  let sent=[];
+  call=async(action,args)=>{
+   if(action!=='processChat')return savedBridge(action,args);
+   sent.push(args);
+   return {action:'add',name:'도금',basis:'unit',price:1000,reply:''};
+  };
+  $('chatOpen').click();
+  const free=text=>{$('chatInput').value=text;$('chatSend').click()};
+  free('열처리 추가해 줘');
+  assert(current.r.pendingProcesses===1&&current.r.total===405750,'pending cost excluded');
+  free('개당 3천 원');
+  assert(current.r.pendingProcesses===0&&current.r.total===435750,'chat price follow-up');
+  free('검사 전체 2만원 추가');
+  free('검사 전체 2만원 추가');
+  assert(current.r.total===455750&&sent.length===0,'one charge per line, no duplicate or provider call');
+  preparePrint();
+  assert($('print').textContent.includes('열처리')&&$('print').textContent.includes('455,750원'),'chat costs in print');
+  $('print').replaceChildren();
+  $('chatUndo').click();
+  assert(current.r.total===435750,'chat undo');
+  const message='도금 공정을 개당 1000원으로 추가해 줘';
+  $('chatInput').value=message;$('chatAI').click();
+  await new Promise(done=>setTimeout(done,10));
+  assert(JSON.stringify(sent)===JSON.stringify([{message}])&&current.r.total===445750,'explicit AI button sends current text only');
+ }finally{call=savedBridge;closeDialog();preset(1)}
  assert($('breakdown').innerText.includes('311,460원') && $('breakdown').querySelectorAll('.operations .line').length===5,'MCT breakdown with individual operations');
  await pdf();
  await preset(3);

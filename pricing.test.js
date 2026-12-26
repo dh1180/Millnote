@@ -168,3 +168,67 @@ test('공정별 가공비, 공급가액 범위와 VAT가 모든 수량에서 정
     }
   }
 });
+
+const operations=[
+  {name:'열처리',price:3000,basis:'unit'},
+  {name:'검사 성적서',price:20000,basis:'order'},
+  {name:'표면 연마',price:null,basis:'unit'},
+  {name:'포장',price:0,basis:'order'}
+];
+
+test('추가 공정은 부품당 단가와 품목당 일회 비용을 나눠 가산율 및 세금을 적용',()=>{
+  const customProcesses=operations;
+  for(const qty of [1,3,10,50,999999]){
+    const s={...sample,extra:500,vat:true,markup:12.5,customProcesses};
+    const r=estimate(s,qty), rows=r.process.rows;
+    assert.equal(r.unit,Math.round((4000+32500+500+3000+(65000+20000)/qty)*1.125));
+    assert.equal(r.total,r.unit*qty+Math.round(r.unit*qty/10));
+    assert.equal(r.setup,65000);
+    assert.equal(r.pendingProcesses,1);
+    assert.deepEqual(rows.filter(p=>p.id==='custom').map(p=>[p.label,p.amount,p.pending,p.customIndex]),[
+      ['열처리',3000*qty,false,0],['검사 성적서',20000,false,1],['표면 연마',0,true,2],['포장',0,false,3]
+    ]);
+    for(const key of ['amount','low','high'])
+      assert.equal(rows.reduce((sum,p)=>sum+p[key],0),r.process[key]);
+    assert.equal(rows.find(p=>p.id==='extra').amount,500*qty);
+    const supply=estimate({...s,hourly:61750},qty).subtotal;
+    assert.equal(Pricing.calibrate(s,qty,supply).predicted,supply);
+  }
+});
+
+test('빈 공정 목록은 구버전과 동일하고 단가 미입력과 0원을 구분',()=>{
+  const expected=estimate(shaft,30);
+  assert.deepEqual(estimate({...shaft,customProcesses:[]},30),expected);
+  const r=estimate({...shaft,customProcesses:operations.slice(2)},30);
+  assert.equal(r.pendingProcesses,1);
+  assert.equal(r.total,expected.total);
+  assert.ok(r.notes.some(note=>note.includes('단가 미입력 공정 1건')));
+  assert.equal(estimate({...shaft,customProcesses:operations.slice(3)},30).pendingProcesses,0);
+});
+
+test('추가 공정 입력 검증, 중복 방지와 원본 분리',()=>{
+  const {validateProcesses}=Pricing;
+  const op={name:' CNC / 선반 & 밀링  ',price:1000000000,basis:'order',status:'ignored'};
+  assert.deepEqual(validateProcesses(),[]);
+  const copy=validateProcesses([op]);
+  assert.deepEqual(copy,[{name:'CNC / 선반 & 밀링',price:1000000000,basis:'order'}]);
+  copy[0].price=null;
+  assert.equal(op.price,1000000000);
+  const eight=Array.from({length:8},(_,i)=>({price:op.price,basis:op.basis,name:'공정'+i}));
+  assert.deepEqual(validateProcesses(eight),eight);
+  for(const list of [null,{},'공정',Array(1),[...eight,op],[null],[{name:'포장'}],
+    [op,{...op,name:'cnc/선반&밀링'}],[op,{...op,name:'CNC / 선반 & 밀링',basis:'unit'}],
+    [{...op,basis:'free'}],[{...op,basis:null}]]){
+    assert.throws(()=>validateProcesses(list),RangeError);
+    assert.throws(()=>estimate({...sample,customProcesses:list},1),RangeError);
+  }
+  for(const name of [false,undefined,1,'','  ','-추가','공정\n추가','가'.repeat(33),'<img>','name"','도금\u202E금액'])
+    assert.throws(()=>validateProcesses([{...op,name}]),RangeError);
+  for(const price of [undefined,'',true,'50',-1,1.1,NaN,Infinity,1000000001])
+    assert.throws(()=>validateProcesses([{...op,price}]),RangeError);
+});
+
+test('추가 공정 가격의 합이 안전한 원화 정수 범위를 넘으면 계산하지 않음',()=>{
+  const customProcesses=Array.from({length:8},(_,i)=>({name:'열처리'+i,basis:'unit',price:1e9}));
+  assert.throws(()=>estimate({...sample,customProcesses},999999),RangeError);
+});
