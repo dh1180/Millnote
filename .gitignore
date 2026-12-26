@@ -1,0 +1,23 @@
+# Build output
+/Millnote/
+/bundle.html
+/preview/
+/testapp/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.pdf
+*.tmp
+# Local documents, provider configuration and credentials
+.env
+.env.*
+**/token.bin
+**/model.txt
+**/quotes/
+**/WebView/
+**/test-data/
+**/private/
+**/customer/
+.vs/
+.vscode/
