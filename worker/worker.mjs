@@ -7,7 +7,8 @@ const helium={
   accepted:/^google\/gemini-helium(?:-20261218)?$/,
   timeout:115000,
   settings:{
-    max_tokens:8192,reasoning:{effort:EFFORT,exclude:true},
+    // High reasoning shares the completion budget with the final drawing JSON.
+    max_tokens:16384,reasoning:{effort:EFFORT,exclude:true},
     provider:{require_parameters:true,allow_fallbacks:false,
       max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}}
   }

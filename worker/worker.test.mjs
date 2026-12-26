@@ -118,7 +118,7 @@ test('1.8 pins Gemini Helium High, a bounded budget and strict provider routing'
  const b=requestBody(image);
  assert.equal(b.model,'google/gemini-helium');
  assert.deepEqual(b.reasoning,{effort:'high',exclude:true});
- assert.equal(b.max_tokens,8192);
+ assert.equal(b.max_tokens,16384);
  assert.deepEqual(b.provider,{allow_fallbacks:false,require_parameters:true,
    max_price:{prompt:1.5,completion:7.5,request:0,image:0.0000015}});
  assert.equal(b.models,undefined);

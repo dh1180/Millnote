@@ -79,7 +79,7 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 
 - [중계 서버](worker/worker.mjs)의 `POST /v2/drawing`은 승인된 기기에서 PNG 또는 JPEG 이미지 데이터 URL 하나만 받습니다. 서버가 `google/gemini-helium`과 `reasoning.effort=high`를 지정하며 클라이언트가 모델, 단가, 프롬프트를 변경할 수 없습니다. 응답의 `reasoning_effort`는 서버 요청 설정입니다. 추론 본문은 앱으로 보내지 않습니다.
 - 유료 분석은 Worker 환경 변수 `HELIUM_ENABLED`를 문자열 `true`로 설정해야 작동합니다. 설정을 제거하거나 `false`로 바꾸면 유료 분석이 중지됩니다. 기존 승인 상태는 유지됩니다.
-- [공급자 단가 상한](https://openrouter.ai/docs/guides/routing/provider-selection)은 입력 100만 토큰당 1.50달러, 출력 100만 토큰당 7.50달러입니다. 추론을 포함해 출력은 최대 8,192토큰이며, 금액은 사용량에 따라 달라집니다. 서버 응답 제한 시간은 115초, 앱의 응답 대기 시간은 135초입니다.
+- [공급자 단가 상한](https://openrouter.ai/docs/guides/routing/provider-selection)은 입력 100만 토큰당 1.50달러, 출력 100만 토큰당 7.50달러입니다. 추론을 포함해 출력은 최대 16,384토큰입니다. 모두 사용하면 출력 비용은 최대 0.12288달러이고 입력 비용은 별도입니다. 한도에 도달해 결과가 잘리면 견적에 적용하지 않습니다. 서버 응답 제한 시간은 115초, 앱의 응답 대기 시간은 135초입니다.
 - 1.7에서 사용하는 `POST /v1/drawing`은 기존 무료 Gemma 4 31B만 요청하며 모든 단가 상한이 0입니다. 이 경로는 1.8의 유료 경로로 연결되지 않습니다. 두 경로 모두 동일한 기기 승인 검사와 요청 제한을 적용합니다.
 - Cloudflare Workers에서 `worker/worker.mjs`를 진입점으로 `access.mjs`와 `admin.mjs`를 함께 배포합니다. D1에 [스키마](worker/schema.sql)를 적용하고 `DB`로 연결합니다. 상태 변경과 조회는 같은 기본 데이터베이스에서 수행합니다.
 - `OPENROUTER_API_KEY`는 Worker 비밀값으로 설정하세요. `LIMIT`와 `GATE`는 서로 다른 네임스페이스에 각각 60초당 20회의 속도 제한을 설정합니다. 전자는 AI 호출 전체에, 후자는 기기별 상태 확인·분석과 IP별 신청·인증 실패에 사용합니다.
