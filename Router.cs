@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 static class Router {
-    public const string Model = "google/gemini-3.5-flash";
+    public const string Model = "google/gemini-4-neon";
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect=false, UseCookies=false
     }) { Timeout=TimeSpan.FromSeconds(95), MaxResponseContentBufferSize=1024*1024 };

@@ -12,6 +12,7 @@
  $('range').click();assert($('tierRows').innerText.includes('32,460~48,690원'),'sensitivity view');
 $('range').click();
 await settings();
+assert($('model').value==='google/gemini-4-neon','Gemini Neon default and migrated Flash profile');
 $('token').value="placeholder-test-not-a-secret";
 $('remember').checked=true;
 await call('config',{model:$('model').value,key:$('token').value,remember:true});
