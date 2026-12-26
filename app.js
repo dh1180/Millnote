@@ -19,16 +19,28 @@ document.body.classList.toggle('android',android);
 if(android)$('empty').querySelector('span').textContent='눌러서 사진 또는 파일 선택';
 function receive({id,data,error}){
  const p=pending.get(id); if(!p)return;
- pending.delete(id);error?p.reject(new Error(error)):p.resolve(data);
+ pending.delete(id);clearTimeout(p.timeout);
+ if(!p.control&&(error==='ACCESS_REQUIRED'||!hasAccess())){
+  p.reject(new Error('기기 승인을 다시 확인하세요.'));
+  if(error==='ACCESS_REQUIRED')accessDenied();
+  return;
+ }
+ error?p.reject(new Error(error)):p.resolve(data);
 }
 if(android)window.millnoteReceive=receive;
 else chrome.webview.addEventListener('message',event=>receive(event.data));
 function call(action,args={}){return new Promise((resolve,reject)=>{
- const id=++seq;pending.set(id,{resolve,reject});
+ const control=action==='accessStatus'||action==='accessRequest';
+ if(!control&&!hasAccess()){reject(new Error('기기 승인을 먼저 확인하세요.'));return}
+ const id=++seq;
+ const timeout=control?setTimeout(()=>{
+  if(pending.delete(id))reject(new Error('승인 서버 응답이 지연되고 있습니다.'));
+ },18000):null;
+ pending.set(id,{resolve,reject,control,timeout});
  try{
   if(android)window.MillnoteNative.postMessage(JSON.stringify({id,action,args}));
   else chrome.webview.postMessage({id,action,args});
- }catch(e){pending.delete(id);reject(e)}
+ }catch(e){clearTimeout(timeout);pending.delete(id);reject(e)}
 })}
 let timer;
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3800)}
@@ -44,6 +56,7 @@ function closeDialog(){ $('modal').close() }
 $('close').onclick=closeDialog;
 $('modal').addEventListener('close',()=>{if(!$('modal').open){$('modalContent').replaceChildren();$('modalActions').replaceChildren()}});
 function dialog(title,html,actions=[]){
+ if(!hasAccess())return;
  $('modalTitle').textContent=title;$('modalContent').innerHTML=html;
  $('modalActions').replaceChildren();
  for(const [label,handler,css=''] of actions){
@@ -201,7 +214,7 @@ const modelNotice='선택한 도면 이미지가 Millnote 중계 서버(Cloudfla
 async function settings(){
  const config=await call('status');
  const available=config.ready&&config.model===visionModel;
- dialog('AI 분석 안내',`<div class="box"><b>Gemma 4 31B · 무료</b><br>${visionModel}</div>
+ dialog('AI 분석 안내',`<p>사용 승인됨 · 기기 코드 <b>${esc($('gateCode').textContent)}</b></p><div class="box"><b>Gemma 4 31B · 무료</b><br>${visionModel}</div>
   <p>${available?'도면을 열고 AI 분석을 누르면 바로 판독합니다. 무료 한도를 소진하거나 모델에 연결할 수 없으면 분석을 중단합니다.':'이 설치본에서는 AI 분석을 사용할 수 없습니다. 최신 배포본을 확인하세요.'}</p>
   <p>${modelNotice} 견적 계산과 수동 입력은 기기에서 처리합니다.</p>
   <p>도면 위에서 두 손가락을 벌리거나 오므려 배율을 조절하세요. 확대 후 한 손가락으로 움직이고, 배율 표시를 누르면 원래 크기로 돌아갑니다.</p>`,[['닫기',closeDialog]]);

@@ -13,10 +13,10 @@ import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Standalone JVM tests with org.json on the test classpath.
- * No network, Android device, real relay pass or provider credentials are used.
+ * No network, Android device, real device token or provider credentials are used.
  */
 public final class VisionTests {
-    private static final String PASS = "0000000000000000000000000000000000000000000000000000000000000000";
+    private static final String PASS = new String(new char[64]).replace('\0', 'a');
     private static final String PICTURE = "data:image/jpeg;base64,/9j/AA==";
     private static final String OK = "{\"model\":\"google/gemma-4-31b-it:free\",\"choices\":[{" +
         "\"finish_reason\":\"stop\",\"message\":{\"content\":\"{\\\"length\\\":120,\\\"_usedModel\\\":\\\"forged\\\"}\"}}]}";
@@ -77,6 +77,7 @@ public final class VisionTests {
         check(result.getInt("length") == 120 && Vision.MODEL.equals(result.getString("_usedModel")),
             "metadata comes from the response envelope");
         refused(PICTURE, "", false, "missing access");
+        refused(PICTURE, PASS.toUpperCase(java.util.Locale.ROOT), false, "uppercase device token");
         refused("data:image/webp;base64,AAAA", PASS, false, "unsupported data URL");
         refused(PICTURE + "\",{}", PASS, false, "injected JSON");
         refused(PICTURE + "AAAA", PASS, false, "invalid padding");

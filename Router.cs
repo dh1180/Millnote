@@ -1,35 +1,17 @@
 using System;
-using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 static class Router {
     public const string Model = "google/gemma-4-31b-it:free";
-    const string Endpoint = "https://millnote-vision-1a50cbdba049.mjdh1936.workers.dev/v1/drawing";
+    const string Endpoint = DeviceAccess.Origin+"/v1/drawing";
     static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
         AllowAutoRedirect=false, UseCookies=false
     }) { Timeout=TimeSpan.FromSeconds(100), MaxResponseContentBufferSize=1024*1024 };
-
-    // This is a revocable pass for the drawing endpoint only. Never ship a
-    // provider API key. Unprovisioned source builds still support local work.
-    static readonly string Access = ReadAccess();
-    public static bool Ready { get { return Access.Length!=0; } }
-
-    static string ReadAccess() {
-        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("app-access")) {
-            if(stream==null || stream.Length>256) return "";
-            using(var reader=new StreamReader(stream,Encoding.UTF8)) {
-                string pass=reader.ReadToEnd().Trim();
-                return Regex.IsMatch(pass,@"\A[0-9a-fA-F]{64}\z") ? pass : "";
-            }
-        }
-    }
 
     public static string ErrorMessage(int code) {
         string why=code==401||code==403?"앱의 분석 권한을 확인할 수 없습니다. 최신 배포본을 사용하세요.":
@@ -61,8 +43,8 @@ static class Router {
     }
 
     internal static HttpRequestMessage Request(string image, string access) {
-        if(string.IsNullOrEmpty(access))
-            throw new ApplicationException("이 배포본에는 AI 분석 연결이 없습니다. 공식 배포본을 사용하세요.");
+        if(!DeviceAccess.ValidToken(access))
+            throw new ApplicationException(DeviceAccess.Required);
         // ByteArrayContent provides an exact length without chunked encoding.
         var content=new ByteArrayContent(Encoding.UTF8.GetBytes(Build(image)));
         content.Headers.ContentType=new MediaTypeHeaderValue("application/json");
@@ -95,10 +77,20 @@ static class Router {
         }
     }
 
-    public static async Task<Dict> Analyze(string image) {
-        using(var msg=Request(image,Access))
-        using(var resp=await Client.SendAsync(msg).ConfigureAwait(false)) {
-            if(!resp.IsSuccessStatusCode) throw new ApplicationException(ErrorMessage((int)resp.StatusCode));
+    public static Task<Dict> Analyze(DeviceAccess access,string image) {
+        return Send(Client,access,image);
+    }
+
+    internal static async Task<Dict> Send(HttpClient client,DeviceAccess access,string image) {
+        using(var msg=access.DrawingRequest(image))
+        using(var resp=await client.SendAsync(msg).ConfigureAwait(false)) {
+            int code=(int)resp.StatusCode;
+            if(code==401 || code==403) {
+                access.Invalidate();
+                throw new ApplicationException(DeviceAccess.Required);
+            }
+            access.RequireApproval();
+            if(code!=200) throw new ApplicationException(ErrorMessage(code));
             return Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
     }

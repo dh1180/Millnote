@@ -1,4 +1,4 @@
-# Millnote 1.6
+# Millnote 1.7
 
 Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금액을 계산합니다. 한 견적에 도면을 최대 20장까지 추가하고, 부품별 수량과 단가를 조정한 뒤 합계를 PDF로 내보낼 수 있습니다.
 
@@ -6,13 +6,25 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 
 | 항목 | Windows | Android |
 |---|---|---|
-| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.6.apk` 설치 |
+| 실행 | Windows 10/11 x64에서 배포 ZIP 전체를 풀고 `Millnote.exe` 실행 | Android 8.0(API 26) 이상에서 `Millnote-1.7.apk` 설치 |
 | 필수 구성 | .NET Framework 4.8과 [Microsoft Edge WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) | 최신 Android System WebView |
 | 도면 입력 | 파일 선택, Ctrl+O, 끌어놓기, Ctrl+V | 사진 또는 파일 선택 |
 | 사양 입력 | Windows 영어·한국어 OCR, 직접 입력, 선택적 AI 분석 | 직접 입력 또는 선택적 AI 분석 |
 | PDF 출력 | 저장 위치 선택 | 시스템 인쇄 창에서 **PDF로 저장** 선택 |
 
-**Android 기존 사용자**는 1.5를 삭제하지 않고 1.6을 덮어 설치할 수 있습니다. 두 버전은 앱 ID `com.millnote.vision`과 서명이 같습니다. 1.4 보관함은 자동 이전되지 않습니다. 기존 기록이 필요하면 이전 앱을 삭제하지 마세요.
+**Android 기존 사용자**는 1.5 또는 1.6을 삭제하지 않고 1.7을 덮어 설치하세요. 세 버전은 앱 ID `com.millnote.vision`과 서명이 같습니다. 1.4 보관함은 자동 이전되지 않습니다. 기존 기록이 필요하면 이전 앱을 삭제하지 마세요.
+
+## 처음 사용하기
+
+1. 인터넷에 연결하고 앱을 실행하세요. 이름 또는 별명을 적고 **사용 신청**을 누릅니다. 기기마다 한 번 신청합니다.
+2. 관리자에게 화면에 표시된 **12자리 기기 코드**를 별도로 알려주세요. 이름은 본인 확인 수단으로 쓰지 않습니다.
+3. 관리자는 운영 서버의 `/admin`에서 전용 키로 로그인합니다. **새로고침**을 누르고 요청의 이름, 운영체제, 기기 코드를 대조한 뒤 **승인**합니다. 관리자 본인의 앱도 처음에는 승인이 필요합니다.
+4. 승인되면 견적 화면이 열립니다. 바로 확인하려면 **승인 상태 확인**을 누르세요. 사용 중에는 **설정**에서 기기 코드를 다시 볼 수 있습니다.
+5. 관리자는 **거절**, **승인 해제**, **다시 승인**을 할 수 있습니다. 같은 기기에서 신청을 반복해도 기존 결정은 바뀌지 않습니다. 관리자 키를 가진 사람은 동일한 권한을 가지므로 설치 파일과 함께 배포하지 마세요.
+
+승인은 Android 앱 설치와 Windows 사용자 프로필 단위로 적용됩니다. 앱 데이터 초기화나 다른 기기에서는 새 신청이 필요합니다. 도면과 보관함은 승인 서버에 보내지 않습니다. 신청자 이름, 운영체제, 인증값의 해시와 표시용 코드, 상태, 등록·변경 시각과 버전을 보관합니다.
+
+앱을 시작하거나 다시 열 때 승인 여부를 확인합니다. 대기·사용 중에는 화면이 활성화된 동안 약 25초 간격으로 확인합니다. 통신 실패, 승인 해제, 유효 시간 만료 시 화면이 잠깁니다. 앱 내부 기능도 60초 안에 승인이 갱신되어야 사용할 수 있습니다. 도면 분석은 서버가 매 요청마다 권한을 확인합니다. 기존 기기의 저장 파일을 지우지 않으며, 이미 배포된 1.6 이하의 로컬 기능과 앱 밖으로 저장한 파일은 원격 차단 대상에 포함되지 않습니다. 예전 공용 인증값으로는 AI 중계를 사용할 수 없습니다.
 
 ## 공정별 예상 견적
 
@@ -60,22 +72,24 @@ Windows와 Android에서 소재비와 선반·밀링·셋업 등 공정별 금�
 ## 운영 및 빌드 설정
 
 - [중계 서버 코드](worker/worker.mjs)는 `POST /v1/drawing`에서 PNG 또는 JPEG 이미지 데이터 URL 하나만 받습니다. 모델과 프롬프트는 서버가 결정합니다. OpenRouter의 요청·이미지·입력·출력 요금 상한은 모두 0입니다.
-- Cloudflare Worker에 `OPENROUTER_API_KEY`와 `APP_ACCESS`를 별도 비밀값으로 등록하고, `LIMIT`에 60초당 20회의 속도 제한을 연결합니다. 운영 키 교체는 서버에서만 진행합니다. `GET /health`는 바인딩 구성만 확인합니다.
-- 두 앱을 빌드할 때 환경 변수 `MILLNOTE_APP_ACCESS`에 중계 서버의 `APP_ACCESS`와 일치하는 64자리 16진수 값을 설정하세요. 이 값은 도면 판독에만 쓰이는 공통 이용 코드로, 앱에서 추출될 수 있습니다. 사용자별 인증을 제공하지 않습니다. 이 값의 교체에는 앱 재배포가 필요합니다.
-- OpenRouter 키를 앱 빌드에 사용하거나 키·서명 파일·고객 도면을 저장소와 로그에 포함하지 마세요.
+- Cloudflare Workers에서 `worker/worker.mjs`를 진입점으로 `access.mjs`와 `admin.mjs`를 함께 배포합니다. D1에 [스키마](worker/schema.sql)를 적용하고 `DB`로 연결합니다. 상태 변경과 조회는 같은 기본 데이터베이스에서 수행합니다.
+- `OPENROUTER_API_KEY`는 Worker 비밀값으로 설정하세요. `LIMIT`와 `GATE`는 서로 다른 네임스페이스에 각각 60초당 20회의 속도 제한을 설정합니다. 전자는 AI 호출 전체에, 후자는 기기별 상태 확인·분석과 IP별 신청·인증 실패에 사용합니다.
+- 관리자 키는 안전한 난수 32바이트를 소문자 64자리 16진수로 변환한 값입니다. 원본은 관리자만 보관하고 `ADMIN_HASH`에는 UTF-8 문자열 `millnote-admin:v1:` 뒤에 키를 공백 없이 이어 붙인 값의 SHA-256 해시를 소문자 16진수로 넣습니다. 유출 또는 분실 시 새 키를 만들고 서버의 해시를 교체하세요. 기존 기기별 승인 내역은 유지됩니다.
+- 앱의 기기 인증값은 첫 실행 시 생성하며 Android Keystore 또는 Windows DPAPI로 보호합니다. `POST /v1/access/request`는 최초 신청만 등록하며 `POST /v1/access/status`는 등록 내역을 조회합니다. 관리자 전용 `POST /v1/admin/list`와 `POST /v1/admin/decide`는 별도 인증을 사용합니다. 모든 인증값은 HTTPS Authorization 헤더로만 전송합니다.
+- `GET /health`는 바인딩 구성만 확인합니다. 운영 주소를 바꾸면 `Access.cs`와 `android/Approval.java`의 주소를 함께 변경하세요. 앱에 관리자·OpenRouter 키를 포함하거나 로그, 저장소에 인증값, 서명 파일, 사용자 도면을 남기지 마세요.
 
 ## 빌드 및 테스트
 
 ### Windows
 
-Windows x64, PowerShell 7, Windows 10/11 SDK의 UnionMetadata, .NET Framework 4.8, WebView2 Runtime을 준비합니다. [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40)을 푼 SDK 루트를 지정합니다. JS 테스트에는 Node.js 20 이상이 필요합니다.
+Windows x64, PowerShell 7, Windows 10/11 SDK의 UnionMetadata, .NET Framework 4.8, WebView2 Runtime을 준비합니다. [Microsoft.Web.WebView2 1.0.2903.40](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40)을 푼 SDK 루트를 지정합니다. JS 테스트에는 Node.js 24 이상이 필요합니다.
 
 ```powershell
 $sdk = "C:\SDK\Microsoft.Web.WebView2.1.0.2903.40"
 ./build.ps1 -Sdk $sdk
-node --test extract.test.js pricing.test.js dwg.test.js zoom.test.js worker/worker.test.mjs
-foreach ($suite in "RouterTests","RouterProbeTests") {
-  & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:$suite.exe /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Net.Http.dll Router.cs RouterProbe.cs "$suite.cs"
+node --test extract.test.js pricing.test.js dwg.test.js zoom.test.js worker/worker.test.mjs worker/access.test.mjs
+foreach ($suite in "RouterTests","RouterProbeTests","AccessTests") {
+  & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /out:$suite.exe /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Net.Http.dll /r:System.Security.dll Access.cs Router.cs RouterProbe.cs "$suite.cs"
   if ($LASTEXITCODE) { throw "컴파일 실패" }
   & ".\$suite.exe"
   if ($LASTEXITCODE) { throw "테스트 실패" }
@@ -83,7 +97,7 @@ foreach ($suite in "RouterTests","RouterProbeTests") {
 ./build.ps1 -Test -Sdk $sdk
 ```
 
-배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용합니다. 테스트에서는 고정 모델과 판독 결과 검토, 모의 응답과 로컬 OCR, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
+배포할 파일은 `Millnote` 폴더의 실행 파일과 DLL 3개입니다. 테스트 빌드는 `preview` 아래 별도 프로필을 사용하며 모의 승인으로 동작합니다. 배포 대상에서 제외하세요. 테스트에서는 고정 모델과 판독 결과 검토, 모의 응답과 로컬 OCR, 단가 역산, PDF 페이지 선택·출력, DWG 미리보기와 원본 저장·복원을 검사합니다. 인증이 필요한 외부 API 호출은 자동화 테스트에 포함하지 않습니다.
 
 ### Android
 
@@ -93,7 +107,7 @@ Windows에서 PowerShell 7, JDK 17, Android SDK Platform 35, Android SDK Build-T
 pwsh -File .\android\build.ps1
 ```
 
-서명된 APK는 `android/out/Millnote-1.6.apk`에 생성됩니다. 기본 설정은 `android/private/vision`에서 Windows 사용자별 서명 프로필을 만듭니다. 기존 1.5 설치본을 업데이트하려면 같은 서명 키가 필요합니다. PKCS#12 파일이 있으면 아래 명령으로 지정하고 암호를 입력하세요. 키 별칭은 `millnote`입니다.
+서명된 APK는 `android/out/Millnote-1.7.apk`에 생성됩니다. 기본 설정은 `android/private/vision`에서 Windows 사용자별 서명 프로필을 만듭니다. 기존 1.5 또는 1.6 설치본을 업데이트하려면 같은 서명 키가 필요합니다. PKCS#12 파일이 있으면 아래 명령으로 지정하고 암호를 입력하세요. 키 별칭은 `millnote`입니다.
 
 ```powershell
 pwsh -File .\android\build.ps1 -Keystore "D:\secure\Millnote-Vision.p12"
@@ -102,6 +116,8 @@ pwsh -File .\android\build.ps1 -Keystore "D:\secure\Millnote-Vision.p12"
 네트워크 모의 테스트는 JDK 17, `org.json:json:20250517` JAR을 사용합니다.
 
 ```powershell
-javac -encoding UTF-8 -cp json.jar -d test-classes android/Vision.java android/VisionTests.java
-java -cp "test-classes;json.jar" com.millnote.vision.VisionTests
+$platform = "$env:ANDROID_HOME\platforms\android-35\android.jar"
+javac -encoding UTF-8 -cp "json.jar;$platform" -d test-classes android/Vision.java android/Approval.java android/DeviceToken.java android/VisionTests.java android/ApprovalTests.java
+java -cp "test-classes;json.jar;$platform" com.millnote.vision.VisionTests
+java -cp "test-classes;json.jar;$platform" com.millnote.vision.ApprovalTests
 ```
