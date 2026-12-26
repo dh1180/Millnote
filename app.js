@@ -209,13 +209,13 @@ function factsText(vals){
  return Object.entries(safeFields(vals)).map(([k,v])=>fieldNames[k]+' '+(typeof v==='boolean'?(v?'적용':'없음'):v+(schema[k]?.[1]||''))).join(' · ')||'자동으로 채울 수 있는 사양이 없습니다.'
 }
 $('evidence').onclick=()=>dialog('인식 내역',`<b>${esc(state.filename)}</b><p>${esc(state.status)}</p><div class="box">${esc(state.facts||state.note||'확인 가능한 값이 없습니다.')}</div>${state.facts?'<p>'+esc(state.note)+'</p>':''}${state.candidates?.length?'<p>치수 후보 (단위 확인 필요) · '+esc(state.candidates.join(', '))+'</p>':''}${state.raw?'<details><summary>문자 인식 원문</summary><pre>'+esc(state.raw)+'</pre></details>':''}`);
-const visionModel='google/gemma-4-31b-it:free';
+const visionModel='google/gemini-helium', visionEffort='high';
 const modelNotice='선택한 도면 이미지가 Millnote 중계 서버(Cloudflare)를 거쳐 OpenRouter와 모델 제공사에 전달됩니다. 외부 전송이 허용된 도면만 분석하세요.';
 async function settings(){
  const config=await call('status');
- const available=config.ready&&config.model===visionModel;
- dialog('AI 분석 안내',`<p>사용 승인됨 · 기기 코드 <b>${esc($('gateCode').textContent)}</b></p><div class="box"><b>Gemma 4 31B · 무료</b><br>${visionModel}</div>
-  <p>${available?'도면을 열고 AI 분석을 누르면 바로 판독합니다. 무료 한도를 소진하거나 모델에 연결할 수 없으면 분석을 중단합니다.':'이 설치본에서는 AI 분석을 사용할 수 없습니다. 최신 배포본을 확인하세요.'}</p>
+ const available=config.ready&&config.model===visionModel&&config.reasoning_effort===visionEffort;
+ dialog('AI 분석 안내',`<p>사용 승인됨 · 기기 코드 <b>${esc($('gateCode').textContent)}</b></p><div class="box"><b>Gemini Helium · 추론 높음</b><br>${visionModel}</div>
+  <p>${available?'AI 분석은 관리자의 OpenRouter 크레딧을 사용합니다. 입력과 출력, 추론 토큰에 따라 요금이 달라집니다. 오류가 나면 자동 재시도 없이 중단합니다.':'이 설치본에서는 AI 분석을 사용할 수 없습니다. 최신 배포본을 확인하세요.'}</p>
   <p>${modelNotice} 견적 계산과 수동 입력은 기기에서 처리합니다.</p>
   <p>도면 위에서 두 손가락을 벌리거나 오므려 배율을 조절하세요. 확대 후 한 손가락으로 움직이고, 배율 표시를 누르면 원래 크기로 돌아갑니다.</p>`,[['닫기',closeDialog]]);
  if(available)addProbe();
@@ -223,21 +223,21 @@ async function settings(){
 $('settings').onclick=settings;
 async function vision(){
  if(!state.image||busy)return;
- lock('Gemma 4 31B가 치수와 가공 형상을 읽고 있습니다…');
+ lock('Gemini Helium이 치수와 가공 형상을 읽고 있습니다…');
  try{review(await analyzeDrawing(state.image))}
  catch(e){fail(e)}
  finally{lock('')}
 }
 async function analyzeDrawing(image){
  const result=await call('analyze',{image:await normalize(image,true)});
- if(result?._usedModel!==visionModel)throw Error('분석 모델을 확인할 수 없어 결과를 적용하지 않았습니다.');
+ if(result?._usedModel!==visionModel)throw Error('Gemini Helium 응답을 확인할 수 없어 결과를 적용하지 않았습니다.');
  return result;
 }
 $('vision').onclick=vision;
 function review(result,position=''){
  const spec=safeFields(result),note=typeof result.note==='string'?result.note.slice(0,500):'';
  const keys=Object.keys(spec),used=typeof result._usedModel==='string'?result._usedModel:'';
- dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b>${used?'<p>분석 모델　'+esc(used)+'</p>':''}<p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
+ dialog('AI 분석 결과 확인'+position,`<b>${esc(state.filename)}</b>${used?'<p>분석 모델　'+esc(used)+' · 추론 높음</p>':''}<p>적용할 값만 체크하세요. 결과에 없는 값과 단가 설정은 그대로 유지됩니다.</p>${note?'<div class="box">'+esc(note)+'</div>':''}${keys.map(k=>`<label class="check"><input type="checkbox" id="ai_${k}" checked>${esc(factsText({[k]:spec[k]}))}</label>`).join('')||'<p>확인 가능한 값이 없습니다. 더 선명한 도면으로 시도하세요.</p>'}`,keys.length?[cancel,['선택한 값 적용',()=>{
  const chosen=Object.fromEntries(keys.filter(k=>$('ai_'+k).checked).map(k=>[k,spec[k]]));
  if(!Object.keys(chosen).length)throw Error('사양을 하나 이상 선택하세요.');
  if(chosen.material && chosen.material!==$('material').value)$('barDiameter').value='';fill(chosen);state.status='AI 분석 결과 '+Object.keys(chosen).length+'개 적용 · '+(used?used+' · ':'')+'도면과 대조하세요.';state.note=note;state.facts=factsText(chosen);dirty=true;closeDialog();stage(false);tab('spec')
@@ -291,7 +291,7 @@ document.addEventListener('keydown',e=>{
 function addProbe(){
  const button=document.createElement('button'),line=document.createElement('p'),result=document.createElement('p');
  button.type='button';button.textContent='연결 및 이미지 인식 테스트';
- line.textContent='합성 이미지 1장으로 테스트합니다. 무료 요청 한도에 포함되며 현재 도면은 보내지 않습니다.';
+ line.textContent='합성 이미지 1장으로 유료 분석을 1회 요청합니다. 현재 도면은 전송하지 않습니다.';
  $('modalContent').append(line,button,result);
  button.onclick=async()=>{
   button.disabled=true;result.className='probeResult';result.textContent='OpenRouter 응답을 기다리는 중…';

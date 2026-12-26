@@ -13,7 +13,7 @@ static class RouterProbe
     {
         var fields = await Router.Analyze(access,CreateImage()).ConfigureAwait(false);
         Validate(fields);
-        return "연결 성공 · SUS304와 120 × 12 × 8 mm 확인 · " + Router.Model;
+        return "연결 성공 · SUS304와 120 × 12 × 8 mm 확인 · " + Router.Model + " · 추론 높음";
     }
 
     internal static string CreateImage()

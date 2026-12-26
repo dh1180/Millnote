@@ -12,7 +12,7 @@ const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const token=()=>randomBytes(32).toString('hex');
 const digest=(role,key)=>createHash('sha256').update('millnote-'+role+':v1:'+key).digest('hex');
 const drawing={image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAwMCAO+/ZQAAAABJRU5ErkJggg=='};
-const request='/v1/access/request',status='/v1/access/status',draw='/v1/drawing';
+const request='/v1/access/request',status='/v1/access/status',draw='/v2/drawing';
 const list='/v1/admin/list',decide='/v1/admin/decide';
 const registration={name:'가공팀 1호기',platform:'windows'};
 const answer=()=>Response.json({model:MODEL,choices:[{finish_reason:'stop',message:{content:'{"material":"S45C","length":147}'}}]});
@@ -52,7 +52,7 @@ function fixture(t) {
   db.exec(schema);
   const owner=token(),device=token();
   const env={
-    DB:d1(db),GATE:limiter(),LIMIT:limiter(),ADMIN_HASH:digest('admin',owner),
+    HELIUM_ENABLED:'true',DB:d1(db),GATE:limiter(),LIMIT:limiter(),ADMIN_HASH:digest('admin',owner),
     OPENROUTER_API_KEY:'sk-or-dummy',APP_ACCESS:token()
   };
   const provider=t.mock.method(globalThis,'fetch',async()=>answer());
@@ -336,13 +336,13 @@ test('Revocation after upstream headers but before the response body finishes wi
   assert.equal(provider.mock.callCount(),1);
 });
 
-test('A revoked device cannot use an outstanding provider retry',async t=>{
+test('A revoked legacy device cannot use an outstanding provider retry',async t=>{
   const {device,approve,change,provider,check}=fixture(t);
   const row=await approve();
   provider.mock.mockImplementation(async()=>{
     await change(row,'revoked');
     return Response.json({error:{metadata:{provider_name:'test'}}},{status:429,headers:{'Retry-After':'1'}});
   });
-  assert.deepEqual(await check(403,draw,device,drawing),{error:'access_denied'});
+  assert.deepEqual(await check(403,'/v1/drawing',device,drawing),{error:'access_denied'});
   assert.equal(provider.mock.callCount(),1);
 });

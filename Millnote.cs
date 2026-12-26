@@ -16,7 +16,7 @@ using Dict = System.Collections.Generic.Dictionary<string,object>;
 
 [assembly: AssemblyTitle("Millnote")]
 [assembly: AssemblyDescription("3축 MCT 가공 견적")]
-[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 
 sealed class Millnote : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -182,7 +182,7 @@ sealed class Millnote : Form {
         return result;
     }
     async Task<object> DispatchApproved(string action,Dict args){
-        if(action=="status")return new {ready=true,model=Router.Model};
+        if(action=="status")return new {ready=true,model=Router.Model,reasoning_effort=Router.ReasoningEffort};
         if(action=="analyze"||action=="probe"){
 #if TEST
             throw new ApplicationException("테스트 모드에서는 네트워크 분석을 사용할 수 없습니다.");

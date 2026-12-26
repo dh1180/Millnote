@@ -374,7 +374,7 @@ dialog .actions button{min-height:44px;flex:1}
     $('targetName').textContent=row.name;
     $('targetInfo').textContent=platform(row)+' · '+when(row.created)+' 요청';
     $('targetCode').textContent=code(row);
-    $('result').textContent=approving ? '승인하면 이 기기에서 Millnote를 사용할 수 있습니다.' :
+    $('result').textContent=approving ? '승인하면 이 기기에서 Millnote를 사용할 수 있습니다. 1.8의 유료 AI 분석에는 관리자의 OpenRouter 크레딧이 사용됩니다.' :
       status==='rejected' ? '사용 요청이 거절됩니다. 나중에 다시 승인할 수 있습니다.' :
       '이 기기의 사용 권한을 해제합니다. 나중에 다시 승인할 수 있습니다.';
     $('review').hidden=!approving;

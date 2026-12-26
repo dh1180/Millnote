@@ -287,7 +287,7 @@ public final class MainActivity extends Activity {
                 reply(number,null,e.getMessage());
             } catch (Exception e) {
                 reply(number,null,"analyze".equals(action)||"probe".equals(action)
-                    ?"AI 분석 서버에 연결하지 못했습니다. 인터넷 연결을 확인한 후 다시 시도하세요."
+                    ?"분석 서버 연결이 끊겼습니다. 인터넷 연결을 확인하세요. 다시 요청하면 별도 비용이 발생할 수 있습니다."
                     :"작업을 완료할 수 없습니다. 입력값과 기기의 저장 공간을 확인하세요.");
             }
         }
@@ -352,7 +352,7 @@ public final class MainActivity extends Activity {
         if (!access.approved()) throw new Notice(Approval.REQUIRED);
         switch (action) {
             case "status": return new JSONObject().put("model",Vision.MODEL)
-                .put("ready",true).put("remember",false);
+                .put("reasoning_effort",Vision.REASONING_EFFORT).put("ready",true).put("remember",false);
             case "pdfImportOpen": return openPdfImport(args.optString("data"));
             case "pdfImportPage": return renderPdfPage(args.optInt("page",-1),args.optBoolean("preview",false));
             case "pdfImportClose": closePdfImport(); return true;
@@ -364,7 +364,7 @@ public final class MainActivity extends Activity {
                     !dimension(answer,"length",120) || !dimension(answer,"width",12) || !dimension(answer,"height",8))
                     throw new Notice("서버에 연결됐지만 재질이나 치수가 테스트 도면과 다릅니다. 실제 판독값도 검토해 주세요.");
                 return "연결 성공 · 테스트 이미지의 SUS304와 120 × 12 × 8 mm를 확인했습니다."
-                    +(answer.has("_usedModel")?" · "+answer.getString("_usedModel"):"");
+                    +" · "+answer.getString("_usedModel")+" · 추론 높음";
             case "ocr":
                 String image=args.optString("image");
                 if (image.startsWith("data:image/png;base64,") && image.length()<100000) {

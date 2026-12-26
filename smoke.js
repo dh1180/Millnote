@@ -31,9 +31,10 @@
 $('range').click();
 await settings();
 const status=await call('status');
-assert(status.ready&&status.model===visionModel,'release uses pinned model');
+assert(status.ready&&status.model==='google/gemini-helium'&&status.reasoning_effort==='high','Helium with high reasoning');
+assert($('sendNotice').textContent.includes('추론 높음')&&$('sendNotice').textContent.includes('유료')&&$('modalContent').textContent.includes('유료 분석을 1회'),'paid notices on editor and probe');
 assert(!$('modelMode')&&!$('token')&&$('modalContent').textContent.includes(visionModel),'no model or provider key input');
-$('toast').hidden=true;await call('capture',{name:'free'});
+$('toast').hidden=true;await call('capture',{name:'helium'});
 closeDialog();
 let refused=false;try{await call('config',{model:'openrouter/free'})}catch(e){refused=true}
 assert(refused&&(await call('status')).model===visionModel,'client cannot switch model');
@@ -89,6 +90,9 @@ assert(refused&&(await call('status')).model===visionModel,'client cannot switch
  await $('pdf').onclick();
 
 
+ await batchVision();
+ assert($('modalContent').textContent.includes('Gemini Helium · 추론 높음')&&$('modalContent').textContent.includes('유료'),'paid notice on batch');
+ closeDialog();
  const nativeCall=call;
  let calls=0;
  try{
@@ -107,7 +111,7 @@ assert(refused&&(await call('status')).model===visionModel,'client cannot switch
   assert(calls===1&&!!$('ai_holes')&&!busy,'one-click analysis opens review');
   closeDialog();calls=0;
   const run=runBatch([0,1]);await waitReview();
-  assert($('modalContent').textContent.includes(visionModel),'display serving model');
+  assert($('modalContent').textContent.includes(visionModel)&&$('modalContent').textContent.includes('추론 높음'),'display serving model and effort');
   $('modalActions').querySelector('.primary').click();
   await waitReview();$('modalActions').firstChild.click();await run;
   assert(calls===2&&jobs[0].spec.holes==5&&jobs[1].spec.holes==1,'AI batch apply then skip with mock');

@@ -10,7 +10,7 @@ $root = $PSScriptRoot
 $repo = Split-Path -Parent $root
 $out = Join-Path $root "out"
 $private = Join-Path $root "private\vision"
-$target = Join-Path $out "Millnote-1.7.apk"
+$target = Join-Path $out "Millnote-1.8.apk"
 if (!$IsWindows) { throw "Run this build script on Windows." }
 if ($Keystore) {
     if (!(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "The supplied PKCS#12 file was not found." }
@@ -144,7 +144,7 @@ try {
     [void](Invoke-MillnoteTool $align @("-c","4","signed.apk"))
     $info = Invoke-MillnoteTool $aapt @("dump","badging","signed.apk")
     if ($info -notmatch "(?m)^(min)?sdkVersion:'26'") { throw "APK requires the wrong Android version." }
-    foreach ($text in @("package: name='com.millnote.vision'", "versionCode='17'", "versionName='1.7'",
+    foreach ($text in @("package: name='com.millnote.vision'", "versionCode='18'", "versionName='1.8'",
         "targetSdkVersion:'35'", "launchable-activity: name='com.millnote.vision.MainActivity'",
         "uses-permission: name='android.permission.INTERNET'")) {
         if (!$info.Contains($text)) { throw "APK manifest check failed for $text" }
